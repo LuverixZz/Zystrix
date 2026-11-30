@@ -24,6 +24,7 @@ if env.__ZystrixUI then
 end
 
 local BASE_W, BASE_H = 640, 400
+local Win = { W = BASE_W, H = BASE_H, MinW = 460, MinH = 300, MaxW = 1200, MaxH = 800 }
 local HEADER_H, SIDEBAR_W, SEC_H = 46, 150, 40
 local CTRL_BTN, CTRL_SLOT = 36, 42
 local CTRL_W = CTRL_SLOT * 3
@@ -119,7 +120,7 @@ local Library = {
 	BackgroundList = { "Aurora", "Grid", "Particles", "None" },
 	AccentOverride = nil, _dirty = false,
 	Prefs = {
-		AnimSpeed = 1, ScaleMul = 1, LockWindow = false, ConfirmClose = true,
+		AnimSpeed = 1, LockWindow = false, ConfirmClose = true, Grip = true, FadeIdle = false, FadeLevel = 0.5,
 		NotifyDND = false, NotifyDur = 1, NotifyMax = 5,
 		AutoRejoin = false, RejoinDelay = 3, AutoSave = false, AutoSaveEvery = 60,
 	},
@@ -338,6 +339,13 @@ local Icons = {
 	play = { "rbxassetid://135609604299893", ">" },
 	shuffle = { "rbxassetid://132382786975101", "~" },
 	compass = { "rbxassetid://115123411028382", "O" },
+	resize = { "rbxassetid://101433481954184", "/" },
+	ghost = { "rbxassetid://113822048130017", "g" },
+	droplet = { "rbxassetid://100597455015098", "o" },
+	megaphone = { "rbxassetid://118759541854879", "!" },
+	filepen = { "rbxassetid://79556179730240", "e" },
+	fileinput = { "rbxassetid://124728604166044", "v" },
+	anchor = { "rbxassetid://92181172123618", "a" },
 	lock = { "rbxassetid://134724289526879", "L" },
 	eyeoff = { "rbxassetid://135928786788378", "o" },
 	bellOff = { "rbxassetid://78560046118930", "N" },
@@ -359,7 +367,7 @@ local Icons = {
 	pin = { "rbxassetid://84279202219901", "." },
 	layers = { "rbxassetid://81973586053257", "=" },
 	rocket = { "rbxassetid://87412317685854", "^" },
-	repeat = { "rbxassetid://121886242955173", "~" },
+	loop = { "rbxassetid://121886242955173", "~" },
 	saveall = { "rbxassetid://116946975799440", "S" },
 	upload = { "rbxassetid://138212042425501", "^" },
 	download = { "rbxassetid://134814648082393", "v" },
@@ -539,9 +547,29 @@ local ScaleObj, MainFrame
 
 local function getScale()
 	if MainFrame and MainFrame.AbsoluteSize.X > 0 then
-		return MainFrame.AbsoluteSize.X / BASE_W
+		return MainFrame.AbsoluteSize.X / Win.W
 	end
 	return ScaleObj and ScaleObj.Scale or 1
+end
+
+local function grabFree()
+	local g = Library._grab
+	if g and (g.UserInputState == Enum.UserInputState.End or g.UserInputState == Enum.UserInputState.Cancel) then
+		Library._grab = nil
+		g = nil
+	end
+	return g == nil
+end
+
+local function grab(i)
+	Library._grab = i
+	local con
+	con = i.Changed:Connect(function()
+		if i.UserInputState == Enum.UserInputState.End or i.UserInputState == Enum.UserInputState.Cancel then
+			con:Disconnect()
+			if Library._grab == i then Library._grab = nil end
+		end
+	end)
 end
 
 local function closePopup()
@@ -597,6 +625,7 @@ local function pressTrack(hit, onDown, onUp)
 	local st = { Pos = nil, Down = false }
 	connect(hit.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+		if not grabFree() then return end
 		st.Pos = Vector2.new(i.Position.X, i.Position.Y)
 		st.Down = true
 		if onDown then onDown(st.Pos) end
@@ -630,11 +659,13 @@ local function draggable(handle, target, onTap, opt)
 	connect(handle.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 		if opt.canDrag and not opt.canDrag() then return end
+		if not grabFree() then return end
 		if opt.deadRight then
 			local right = handle.AbsolutePosition.X + handle.AbsoluteSize.X
 			if i.Position.X > right - opt.deadRight * getScale() then return end
 		end
 		dragging, moved = true, false
+		grab(i)
 		startIn, startPos = i.Position, target.Position
 		local con
 		con = i.Changed:Connect(function()
@@ -1065,39 +1096,79 @@ function Library:ListConfigs()
 	return list
 end
 
-function Library:ExportConfig()
+local function encodeValue(v)
+	if typeof(v) == "EnumItem" then
+		return { __enum = tostring(v.EnumType), __key = v.Name }
+	elseif typeof(v) == "Color3" then
+		return { __c3 = v:ToHex() }
+	end
+	return v
+end
+
+local function decodeValue(v)
+	if type(v) == "table" then
+		if v.__c3 then return Color3.fromHex(v.__c3) end
+		if v.__key then return Enum[v.__enum or "KeyCode"][v.__key] end
+	end
+	return v
+end
+
+local function sameValue(a, b)
+	if type(a) ~= type(b) then return false end
+	if type(a) == "number" then return math.abs(a - b) < 1e-6 end
+	if type(a) ~= "table" then return a == b end
+	for k, v in pairs(a) do
+		if not sameValue(v, b[k]) then return false end
+	end
+	for k in pairs(b) do
+		if a[k] == nil then return false end
+	end
+	return true
+end
+
+local function configFlags(data)
+	if type(data) ~= "table" then return nil end
+	if type(data.flags) == "table" then return data.flags end
+	return data
+end
+
+function Library:SnapshotConfig()
 	local data = {}
 	for flag, obj in pairs(Library.Options) do
 		local v = obj.Value
 		if v ~= nil then
-			if typeof(v) == "EnumItem" then
-				v = { __key = v.Name }
-			elseif typeof(v) == "Color3" then
-				v = { __c3 = v:ToHex() }
-			end
-			data[flag] = v
+			local e = encodeValue(v)
+			if pcall(HttpService.JSONEncode, HttpService, { e }) then data[flag] = e end
 		end
 	end
-	return HttpService:JSONEncode(data)
+	return data
 end
 
+function Library:ExportConfig()
+	return HttpService:JSONEncode({ _zystrix = 1, flags = Library:SnapshotConfig() })
+end
+
+local IMPORT_FIRST = { "UI_Theme", "UI_Accent", "UI_AccentOn" }
+
 function Library:ImportConfig(text)
-	local ok, data = pcall(function() return HttpService:JSONDecode(text) end)
-	if not ok or type(data) ~= "table" then return false end
-	for flag, v in pairs(data) do
+	text = tostring(text or "")
+	local from, to = text:find("{"), text:match(".*()}")
+	if not from or not to then return false, 0 end
+	local ok, data = pcall(function() return HttpService:JSONDecode(text:sub(from, to)) end)
+	data = ok and configFlags(data)
+	if not data then return false, 0 end
+	local applied = 0
+	local function apply(flag, v)
 		local obj = Library.Options[flag]
-		if obj then
-			pcall(function()
-				if type(v) == "table" and v.__key then
-					v = Enum.KeyCode[v.__key]
-				elseif type(v) == "table" and v.__c3 then
-					v = Color3.fromHex(v.__c3)
-				end
-				obj:Set(v)
-			end)
-		end
+		if obj and pcall(function() obj:Set(decodeValue(v)) end) then applied += 1 end
 	end
-	return true
+	for _, flag in ipairs(IMPORT_FIRST) do
+		if data[flag] ~= nil then apply(flag, data[flag]) end
+	end
+	for flag, v in pairs(data) do
+		if not table.find(IMPORT_FIRST, flag) then apply(flag, v) end
+	end
+	return applied > 0, applied
 end
 
 function Library:ResetAll()
@@ -1106,28 +1177,49 @@ function Library:ResetAll()
 	end
 end
 
+function Library:ConfigPath(name)
+	return Library.ConfigFolder .. "/configs/" .. name .. ".json"
+end
+
+function Library:ConfigDiff(name)
+	if not (HasFS and name and isfile(Library:ConfigPath(name))) then return nil end
+	local ok, data = pcall(function() return configFlags(HttpService:JSONDecode(readfile(Library:ConfigPath(name)))) end)
+	if not ok or not data then return nil end
+	local now, changed = Library:SnapshotConfig(), 0
+	for flag, v in pairs(now) do
+		if not sameValue(data[flag], v) then changed += 1 end
+	end
+	for flag in pairs(data) do
+		if now[flag] == nil and Library.Options[flag] then changed += 1 end
+	end
+	return changed
+end
+
 function Library:SaveConfig(name)
 	if not HasFS then return false end
 	name = tostring(name or ""):gsub("[^%w_%- ]", "")
-	if name:gsub("%s", "") == "" then return false end
+	name = name:match("^%s*(.-)%s*$")
+	if name == "" then return false end
 	ensureFolder(ROOT)
 	ensureFolder(Library.ConfigFolder)
 	ensureFolder(Library.ConfigFolder .. "/configs")
 	local ok = pcall(function()
-		writefile(Library.ConfigFolder .. "/configs/" .. name .. ".json", Library:ExportConfig())
+		writefile(Library:ConfigPath(name), Library:ExportConfig())
 		writefile(Library.ConfigFolder .. "/last.txt", name)
 	end)
 	return ok, name
 end
 
 function Library:LoadConfig(name)
-	if not HasFS or not name then return false end
-	local path = Library.ConfigFolder .. "/configs/" .. name .. ".json"
-	if not isfile(path) then return false end
+	if not HasFS or not name then return false, 0 end
+	local path = Library:ConfigPath(name)
+	if not isfile(path) then return false, 0 end
 	local okR, text = pcall(readfile, path)
-	if not okR or not Library:ImportConfig(text) then return false end
+	if not okR then return false, 0 end
+	local ok, n = Library:ImportConfig(text)
+	if not ok then return false, 0 end
 	pcall(writefile, Library.ConfigFolder .. "/last.txt", name)
-	return true
+	return true, n
 end
 
 function Library:Unload()
@@ -1219,6 +1311,7 @@ end
 function onClick(btn, fn, eager)
 	local last = 0
 	local function fire(pos)
+		if not grabFree() then return end
 		local now = os.clock()
 		if now - last < 0.06 then return end
 		last = now
@@ -1472,10 +1565,12 @@ function Section:AddSlider(o)
 
 	connect(hit.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+		if not grabFree() then return end
 		if SliderLock.Active and SliderLock.Active ~= stop then SliderLock.Active() end
 		if dragging then stop() end
 		dragging = true
 		dragInput = i
+		grab(i)
 		SliderLock.Active = stop
 		stateCon = i.Changed:Connect(function()
 			if i.UserInputState == Enum.UserInputState.End or i.UserInputState == Enum.UserInputState.Cancel then stop() end
@@ -2861,13 +2956,13 @@ end
 local function fitScale()
 	local vp = viewport()
 	local fit = math.min(1, vp.X * 0.85 / BASE_W, vp.Y * 0.88 / BASE_H)
-	local cap = math.min(2, vp.X * 0.97 / BASE_W, vp.Y * 0.95 / BASE_H)
-	return math.clamp(fit * Library.Prefs.ScaleMul, math.min(0.4, cap), cap)
+	local cap = math.min(2, vp.X * 0.97 / Win.W, vp.Y * 0.95 / Win.H)
+	return math.clamp(fit, math.min(0.4, cap), cap)
 end
 
 local function maxScale()
 	local vp = viewport()
-	return math.min(2, vp.X * 0.97 / BASE_W, vp.Y * 0.95 / BASE_H)
+	return math.min(2, vp.X * 0.97 / Win.W, vp.Y * 0.95 / Win.H)
 end
 
 local PAGE_REST = UDim2.fromScale(0.5, 0.5)
@@ -3508,17 +3603,177 @@ function Window:SetMinimized(state)
 	self:Toggle(not state)
 end
 
-function Window:SetScale(mul)
-	Library.Prefs.ScaleMul = math.clamp(tonumber(mul) or 1, 0.5, 1.6)
-	if not self.Maximized then
-		tween(ScaleObj, { Scale = fitScale() }, 0.3, Enum.EasingStyle.Quint)
-	end
+Library.DockList = { "Center", "Top Left", "Top", "Top Right", "Left", "Right", "Bottom Left", "Bottom", "Bottom Right" }
+local DOCKS = {
+	Center = { 0.5, 0.5 }, ["Top Left"] = { 0, 0 }, Top = { 0.5, 0 }, ["Top Right"] = { 1, 0 }, Left = { 0, 0.5 },
+	Right = { 1, 0.5 }, ["Bottom Left"] = { 0, 1 }, Bottom = { 0.5, 1 }, ["Bottom Right"] = { 1, 1 },
+}
+
+function Window:Dock(where)
+	local d = DOCKS[where] or DOCKS.Center
+	closePopup()
+	self._restPos = nil
+	local w, h = Win.W * ScaleObj.Scale, Win.H * ScaleObj.Scale
+	local ox = d[1] == 0 and (14 + w / 2) or d[1] == 1 and -(14 + w / 2) or 0
+	local oy = d[2] == 0 and (46 + h / 2) or d[2] == 1 and -(14 + h / 2) or 0
+	tween(self.Main, { Position = UDim2.new(d[1], ox, d[2], oy) }, 0.45, Enum.EasingStyle.Quint)
 end
 
 function Window:ResetPosition()
-	closePopup()
-	self._restPos = nil
-	tween(self.Main, { Position = UDim2.fromScale(0.5, 0.5) }, 0.45, Enum.EasingStyle.Quint)
+	self:Dock("Center")
+end
+
+function Window:SetSize(w, h)
+	local vp = viewport()
+	local s = ScaleObj and ScaleObj.Scale or 1
+	w = math.clamp(tonumber(w) or BASE_W, Win.MinW, math.max(Win.MinW, math.min(Win.MaxW, vp.X * 0.97 / s)))
+	h = math.clamp(tonumber(h) or BASE_H, Win.MinH, math.max(Win.MinH, math.min(Win.MaxH, vp.Y * 0.95 / s)))
+	Win.W, Win.H = math.floor(w + 0.5), math.floor(h + 0.5)
+	self.Main.Size = UDim2.fromOffset(Win.W, Win.H)
+end
+
+function Window:_initLayout()
+	local main, win = self.Main, self
+	local opt = { Type = "Layout" }
+	setmetatable(opt, {
+		__index = function(_, k)
+			if k ~= "Value" then return nil end
+			local vp = viewport()
+			local p = main.Position
+			return {
+				x = math.floor(((p.X.Scale - 0.5) * vp.X + p.X.Offset) / vp.X * 1000 + 0.5) / 1000,
+				y = math.floor(((p.Y.Scale - 0.5) * vp.Y + p.Y.Offset) / vp.Y * 1000 + 0.5) / 1000,
+				w = Win.W, h = Win.H,
+			}
+		end,
+	})
+	function opt:Set(v)
+		local vp = viewport()
+		local t = type(v) == "table" and v or {}
+		win:SetSize(t.w, t.h)
+		local x = math.clamp((tonumber(t.x) or 0) * vp.X, -vp.X / 2 + 60, vp.X / 2 - 60)
+		local y = math.clamp((tonumber(t.y) or 0) * vp.Y, -vp.Y / 2 + 40, vp.Y / 2 - 40)
+		closePopup()
+		win._restPos = nil
+		tween(main, { Position = UDim2.new(0.5, x, 0.5, y) }, 0.4, Enum.EasingStyle.Quint)
+	end
+	Library.Options.UI_WindowLayout = opt
+end
+
+function Window:ResetSize()
+	local main = self.Main
+	local ow, oh, p = Win.W, Win.H, main.Position
+	self:SetSize(BASE_W, BASE_H)
+	local k = ScaleObj.Scale / 2
+	main.Position = UDim2.new(p.X.Scale, p.X.Offset + (Win.W - ow) * k, p.Y.Scale, p.Y.Offset + (Win.H - oh) * k)
+	Library._dirty = true
+end
+
+function Window:_syncGrip()
+	if self.ResizeGrip then self.ResizeGrip.Visible = Library.Prefs.Grip ~= false and not self.Maximized end
+end
+
+function Window:_initResize()
+	local main = self.Main
+	local hit, zone = hitZone(main, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(24, 24), ZIndex = 40 })
+	self.ResizeGrip = zone
+	local lines = {}
+	for _, v in ipairs({ 4, 8, 12 }) do
+		local l = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -v, 1, -v), Size = UDim2.fromOffset(v, 2),
+			Rotation = -45, Bg = "SubText", BackgroundTransparency = 0.35, ZIndex = 41, Parent = zone,
+		})
+		round(l)
+		lines[#lines + 1] = l
+	end
+	local badge = new("TextLabel", {
+		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -28, 1, -8), Size = UDim2.fromOffset(0, 20), AutomaticSize = AutoX,
+		Bg = "Card", Fg = "Text", Font = FONT_BOLD, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 42, Parent = main,
+	})
+	corner(badge, 6)
+	padding(badge, 8, 0, 8, 0)
+	stroke(badge)
+
+	local drag, lastTap = nil, 0
+	local function paint(on)
+		for _, l in ipairs(lines) do
+			tween(l, { BackgroundColor3 = on and Theme.Accent or Theme.SubText, BackgroundTransparency = on and 0 or 0.35 }, 0.15)
+		end
+	end
+	local function label() badge.Text = Win.W .. " x " .. Win.H end
+	onHover(hit, function() if not drag then paint(true) end end, function() if not drag then paint(false) end end)
+
+	connect(hit.InputBegan, function(i)
+		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+		if self.Maximized or not grabFree() then return end
+		closePopup()
+		local now = os.clock()
+		if now - lastTap < 0.3 then
+			lastTap = 0
+			self:ResetSize()
+			label()
+			return
+		end
+		lastTap = now
+		grab(i)
+		drag = { p = i.Position, w = Win.W, h = Win.H, tl = main.AbsolutePosition, pos = main.Position }
+		label()
+		badge.Visible = true
+		paint(true)
+		local con
+		con = i.Changed:Connect(function()
+			if i.UserInputState ~= Enum.UserInputState.End and i.UserInputState ~= Enum.UserInputState.Cancel then return end
+			con:Disconnect()
+			drag = nil
+			badge.Visible = false
+			paint(false)
+			Library._dirty = true
+		end)
+	end)
+
+	connect(UserInputService.InputChanged, function(i)
+		if not drag or (i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch) then return end
+		local s = ScaleObj.Scale
+		local vp = viewport()
+		local d = i.Position - drag.p
+		self:SetSize(
+			math.min(drag.w + d.X / s, math.max(Win.MinW, (vp.X - drag.tl.X) / s)),
+			math.min(drag.h + d.Y / s, math.max(Win.MinH, (vp.Y - drag.tl.Y) / s))
+		)
+		local p = drag.pos
+		main.Position = UDim2.new(p.X.Scale, p.X.Offset + (Win.W - drag.w) * s / 2, p.Y.Scale, p.Y.Offset + (Win.H - drag.h) * s / 2)
+		label()
+	end)
+	self:_syncGrip()
+end
+
+function Window:_initFade()
+	local main, canvas, P = self.Main, self.Canvas, Library.Prefs
+	local cur, acc, outside = 0, 0, 0
+	self._fxLast = os.clock()
+	connect(RunService.Heartbeat, function(dt)
+		acc += dt
+		if acc < 0.05 then return end
+		dt, acc = acc, 0
+		if not self.Visible or not main.Visible or os.clock() - self._fxLast < 0.8 then
+			cur = 0
+			outside = 0
+			return
+		end
+		local goal = 0
+		if P.FadeIdle and not IS_TOUCH and not self.Maximized then
+			local p = UserInputService:GetMouseLocation()
+			local ap, as = main.AbsolutePosition, main.AbsoluteSize
+			local inside = p.X >= ap.X and p.X <= ap.X + as.X and p.Y >= ap.Y and p.Y <= ap.Y + as.Y
+			local busy = inside or Library._confirm or Library.OpenPopup or UserInputService:GetFocusedTextBox()
+			outside = busy and 0 or outside + dt
+			if outside > 1.2 then goal = P.FadeLevel end
+		end
+		if math.abs(goal - cur) < 0.004 and cur == goal then return end
+		cur += (goal - cur) * math.min(1, dt * 7)
+		if math.abs(goal - cur) < 0.004 then cur = goal end
+		canvas.GroupTransparency = cur
+	end)
 end
 
 function Window:SetMaximized(state)
@@ -3527,13 +3782,14 @@ function Window:SetMaximized(state)
 	closePopup()
 	if SliderLock.Active then pcall(SliderLock.Active) end
 	self.Maximized = state
+	self:_syncGrip()
 	self._minBusy = false
 	if self.Minimized then
 		self.Minimized = false
 		self:_setLoops(self.Visible)
 		self._minTok = (self._minTok or 0) + 1
 		self.Body.Visible = true
-		tween(self.Main, { Size = UDim2.fromOffset(BASE_W, BASE_H) }, 0.35)
+		tween(self.Main, { Size = UDim2.fromOffset(Win.W, Win.H) }, 0.35)
 	end
 	tween(ScaleObj, { Scale = state and maxScale() or fitScale() }, 0.32, Enum.EasingStyle.Quint)
 	tween(self.Main, { Position = UDim2.fromScale(0.5, 0.5) }, 0.4)
@@ -3551,6 +3807,7 @@ function Window:Toggle(state)
 	if state == nil then state = not self.Visible end
 	if state == self.Visible then return end
 	self.Visible = state
+	self._fxLast = os.clock()
 	self.FxShow = state
 	self:_setLoops(state and not self.Minimized)
 	if self.OnToggle then pcall(self.OnToggle, state) end
@@ -3656,7 +3913,6 @@ function Window:CreateSettingsTab(opts)
 	ap:AddSlider({ Name = "Transparency", Icon = "contrast", Min = 0, Max = 0.8, Increment = 0.01, Default = Library.Transparency, Flag = "UI_Transparency", Callback = function(v) Library:SetTransparency(v) end })
 	ap:AddDropdown({ Name = "Background", Icon = "image", Options = Library.BackgroundList, Default = Library.Background.Name, AllowNone = false, Flag = "UI_Background", Callback = function(v) Library:SetBackground(v) end })
 	ap:AddSlider({ Name = "Background Glow", Icon = "sparkles", Min = 0.2, Max = 2.5, Increment = 0.05, Default = Library.Background.Intensity, Suffix = "x", Flag = "UI_BackgroundGlow", Callback = function(v) Library:SetBackgroundIntensity(v) end })
-	ap:AddSlider({ Name = "UI Scale", Icon = "scaling", Min = 0.6, Max = 1.5, Increment = 0.05, Default = P.ScaleMul, Suffix = "x", Flag = "UI_Scale", Callback = function(v) self:SetScale(v) end })
 	ap:AddSlider({ Name = "Animation Speed", Icon = "bolt", Min = 0.5, Max = 3, Increment = 0.1, Default = P.AnimSpeed, Suffix = "x", Flag = "UI_AnimSpeed", Callback = function(v) P.AnimSpeed = v end })
 	ap:AddToggle({ Name = "Show User", Icon = "user", Default = true, Flag = "UI_ShowUser", Callback = function(v) self:SetUserVisible(v) end })
 	ap:AddToggle({ Name = "Show FPS", Icon = "pulse", Default = false, Flag = "UI_ShowFPS", Callback = function(v) self.ShowFPS = v self:_statsRefresh() end })
@@ -3669,7 +3925,14 @@ function Window:CreateSettingsTab(opts)
 
 	local wn = tab:AddSection({ Name = "Window", Icon = "window", Side = "Left" })
 	wn:AddToggle({ Name = "Lock Position", Icon = "lock", Default = false, Flag = "UI_LockWindow", Callback = function(v) P.LockWindow = v end })
-	wn:AddButton({ Name = "Reset Position", Icon = "locate", ButtonText = "Center", Callback = function() self:ResetPosition() end })
+	wn:AddDropdown({ Name = "Dock Position", Icon = "anchor", Options = Library.DockList, Default = "Center", AllowNone = false, Callback = function(v) self:Dock(v) end })
+	wn:AddToggle({ Name = "Resize Handle", Icon = "resize", Default = true, Flag = "UI_Grip", Callback = function(v)
+		P.Grip = v
+		self:_syncGrip()
+	end })
+	wn:AddButton({ Name = "Reset Size", Icon = "minimize", ButtonText = "Default", Callback = function() self:ResetSize() end })
+	wn:AddToggle({ Name = "Fade When Idle", Icon = "ghost", Default = false, Flag = "UI_FadeIdle", Callback = function(v) P.FadeIdle = v end })
+	wn:AddSlider({ Name = "Fade Strength", Icon = "droplet", Min = 0.1, Max = 0.8, Increment = 0.05, Default = P.FadeLevel, Flag = "UI_FadeLevel", Callback = function(v) P.FadeLevel = v end })
 	wn:AddToggle({ Name = "Start Hidden", Icon = "eyeoff", Default = false, Flag = "UI_StartHidden" })
 	wn:AddToggle({ Name = "Confirm On Close", Icon = "warning", Default = true, Flag = "UI_ConfirmClose", Callback = function(v) P.ConfirmClose = v end })
 
@@ -3683,6 +3946,9 @@ function Window:CreateSettingsTab(opts)
 	nf:AddDropdown({ Name = "Position", Icon = "pin", Options = Library.NotifySides, Default = "Bottom Right", AllowNone = false, Flag = "UI_NotifySide", Callback = function(v) Library:SetNotifySide(v) end })
 	nf:AddSlider({ Name = "Duration Scale", Icon = "timer", Min = 0.5, Max = 3, Increment = 0.1, Default = P.NotifyDur, Suffix = "x", Flag = "UI_NotifyDur", Callback = function(v) P.NotifyDur = v end })
 	nf:AddStepper({ Name = "Max Visible", Icon = "layers", Min = 1, Max = 8, Step = 1, Default = P.NotifyMax, Flag = "UI_NotifyMax", Callback = function(v) P.NotifyMax = v end })
+	nf:AddButton({ Name = "Preview Notification", Icon = "megaphone", ButtonText = "Send", Callback = function()
+		Library:Notify({ Type = "success", Title = "Preview", Content = "This is how notifications look with your settings.", Duration = 3 })
+	end })
 
 	local pf = tab:AddSection({ Name = "Performance", Icon = "cpu", Side = "Right" })
 	if setfpscap then
@@ -3698,7 +3964,7 @@ function Window:CreateSettingsTab(opts)
 		Library._noRender = v
 		pcall(function() RunService:Set3dRenderingEnabled(not v) end)
 	end })
-	pf:AddToggle({ Name = "Auto Rejoin", Icon = "repeat", Default = false, Flag = "UI_AutoRejoin", Callback = function(v) P.AutoRejoin = v end })
+	pf:AddToggle({ Name = "Auto Rejoin", Icon = "loop", Default = false, Flag = "UI_AutoRejoin", Callback = function(v) P.AutoRejoin = v end })
 	pf:AddStepper({ Name = "Rejoin Delay", Icon = "hourglass", Min = 1, Max = 30, Step = 1, Default = P.RejoinDelay, Suffix = "s", Flag = "UI_RejoinDelay", Callback = function(v) P.RejoinDelay = v end })
 
 	local rejoining = false
@@ -3715,30 +3981,68 @@ function Window:CreateSettingsTab(opts)
 	local cf = tab:AddSection({ Name = "Config", Icon = "folder", Side = "Right" })
 	local nameBox = cf:AddTextbox({ Name = "Config Name", Icon = "edit", Placeholder = "MyConfig" })
 	local sel
-	local function refreshList() sel:Refresh(Library:ListConfigs()) end
+	local function notify(text, kind) Library:Notify({ Title = "Config", Content = text, Type = kind or "info", Icon = "save" }) end
+	local function refreshList(pick)
+		local list = Library:ListConfigs()
+		sel:Refresh(list)
+		if pick and table.find(list, pick) then sel:Set(pick, true) end
+	end
+	local function write(name, verb)
+		local changed = Library:ConfigDiff(name)
+		local ok, saved = Library:SaveConfig(name)
+		if not ok then return notify("Could not write the config file.", "error") end
+		refreshList(saved)
+		nameBox:Set(saved, true)
+		notify(verb .. ": " .. saved .. (changed and (" (" .. changed .. " changed)") or ""), "success")
+	end
 	cf:AddButton({ Name = "Save Config", Icon = "save", Callback = function()
-		local ok, name = Library:SaveConfig(nameBox:Get())
-		if ok then
-			Library:Notify({ Title = "Config", Content = "Saved: " .. name, Icon = "save" })
-			refreshList()
+		if not HasFS then return notify("Your executor does not support writefile.", "error") end
+		local name = tostring(nameBox:Get() or ""):gsub("[^%w_%- ]", "")
+		name = name:match("^%s*(.-)%s*$")
+		if name == "" then return notify("Type a config name first.") end
+		if table.find(Library:ListConfigs(), name) then
+			Library:Confirm({
+				Type = "warning", Title = "Overwrite config?", Content = '"' .. name .. '" already exists and will be replaced with your current settings.',
+				ConfirmText = "Overwrite", Callback = function() write(name, "Updated") end,
+			})
 		else
-			Library:Notify({ Title = "Config", Content = HasFS and "Config name is empty." or "Your executor does not support writefile.", Icon = "info" })
+			write(name, "Saved")
 		end
 	end })
-	sel = cf:AddDropdown({ Name = "Select Config", Icon = "list", Options = Library:ListConfigs(), Placeholder = "No configs..." })
-	cf:AddButton({ Name = "Refresh Config List", Icon = "refresh", Callback = refreshList })
-	cf:AddButton({ Name = "Load Selected Config", Icon = "filedown", Callback = function()
-		if sel.Value and Library:LoadConfig(sel.Value) then
-			Library:Notify({ Title = "Config", Content = "Loaded: " .. sel.Value, Icon = "folder" })
-		end
+	sel = cf:AddDropdown({ Name = "Select Config", Icon = "list", Options = Library:ListConfigs(), Placeholder = "No configs...", Callback = function(v)
+		if v then nameBox:Set(v, true) end
 	end })
-	cf:AddButton({ Name = "Delete Selected Config", Icon = "trash", Callback = function()
-		if sel.Value and HasFS and delfile then
-			pcall(delfile, Library.ConfigFolder .. "/configs/" .. sel.Value .. ".json")
-			sel:Set(nil, true)
-			refreshList()
-		end
+	cf:AddButton({ Name = "Load Selected Config", Icon = "filedown", ButtonText = "Load", Callback = function()
+		if not sel.Value then return notify("Select a config first.") end
+		local ok, n = Library:LoadConfig(sel.Value)
+		notify(ok and ("Loaded: " .. sel.Value .. " (" .. n .. " settings)") or "That config could not be read.", ok and "success" or "error")
 	end })
+	cf:AddButton({ Name = "Update Selected Config", Icon = "filepen", ButtonText = "Update", Callback = function()
+		local name = sel.Value
+		if not name then return notify("Select a config first.") end
+		local changed = Library:ConfigDiff(name)
+		if changed == 0 then return notify('"' .. name .. '" is already up to date.') end
+		Library:Confirm({
+			Type = "warning", Title = "Update config?",
+			Content = '"' .. name .. '" will be overwritten with your current settings' .. (changed and (" (" .. changed .. " changes).") or "."),
+			ConfirmText = "Update", Callback = function() write(name, "Updated") end,
+		})
+	end })
+	cf:AddButton({ Name = "Delete Selected Config", Icon = "trash", ButtonText = "Delete", Callback = function()
+		local name = sel.Value
+		if not name then return notify("Select a config first.") end
+		if not (HasFS and delfile) then return notify("Your executor cannot delete files.", "error") end
+		Library:Confirm({
+			Type = "danger", Title = "Delete config?", Content = '"' .. name .. '" will be removed permanently.', ConfirmText = "Delete",
+			Callback = function()
+				pcall(delfile, Library:ConfigPath(name))
+				sel:Set(nil, true)
+				refreshList()
+				notify("Deleted: " .. name)
+			end,
+		})
+	end })
+	cf:AddButton({ Name = "Refresh Config List", Icon = "refresh", ButtonText = "Refresh", Callback = function() refreshList() end })
 	cf:AddDivider("Startup")
 	local autoOn = HasFS and isfile(Library.ConfigFolder .. "/autoload.txt") and readfile(Library.ConfigFolder .. "/autoload.txt") == "1"
 	cf:AddToggle({ Name = "Enable Auto Load", Icon = "rocket", Default = autoOn, Callback = function(v)
@@ -3748,9 +4052,13 @@ function Window:CreateSettingsTab(opts)
 			pcall(writefile, Library.ConfigFolder .. "/autoload.txt", v and "1" or "0")
 		end
 	end })
-	cf:AddButton({ Name = "Load Last Config", Icon = "history", Callback = function()
+	cf:AddButton({ Name = "Load Last Config", Icon = "history", ButtonText = "Load", Callback = function()
 		if HasFS and isfile(Library.ConfigFolder .. "/last.txt") then
-			Library:LoadConfig(readfile(Library.ConfigFolder .. "/last.txt"))
+			local name = readfile(Library.ConfigFolder .. "/last.txt")
+			local ok, n = Library:LoadConfig(name)
+			notify(ok and ("Loaded: " .. name .. " (" .. n .. " settings)") or "No last config found.", ok and "success" or "error")
+		else
+			notify("No last config found.")
 		end
 	end })
 	cf:AddDivider("Auto Save")
@@ -3773,19 +4081,33 @@ function Window:CreateSettingsTab(opts)
 	end)
 	cf:AddDivider("Share and Reset")
 	cf:AddButton({ Name = "Export To Clipboard", Icon = "clipcopy", ButtonText = "Copy", Callback = function()
-		local ok = Library:Copy(Library:ExportConfig())
-		Library:Notify({ Title = "Config", Content = ok and "Config text copied." or "Your executor has no clipboard.", Icon = "copy" })
+		local text = Library:ExportConfig()
+		if Library:Copy(text) then
+			return notify("Config copied (" .. #text .. " characters).", "success")
+		end
+		if HasFS then pcall(writefile, Library.ConfigFolder .. "/export.txt", text) end
+		Library:Confirm({
+			Type = "info", Title = "Copy config", ShowCancel = false, ConfirmText = "Done", Input = { Default = text, Focus = false },
+			Content = "Your executor has no clipboard. Select the text below and copy it" .. (HasFS and ", or open export.txt in the config folder." or "."),
+		})
 	end })
-	cf:AddButton({ Name = "Import From Text", Icon = "clippaste", ButtonText = "Paste", Callback = function()
+	local function imported(ok, n)
+		notify(ok and ("Config imported (" .. n .. " settings).") or "That text is not a valid config.", ok and "success" or "error")
+	end
+	cf:AddButton({ Name = "Import From Text", Icon = "fileinput", ButtonText = "Paste", Callback = function()
 		Library:Confirm({
 			Type = "question", Title = "Import config", Content = "Paste the config text you exported earlier.",
 			Input = { Placeholder = "{ ... }" }, ConfirmText = "Import",
-			Callback = function(text)
-				local ok = Library:ImportConfig(tostring(text or ""))
-				Library:Notify({ Title = "Config", Content = ok and "Config imported." or "That text is not a valid config.", Type = ok and "success" or "error" })
-			end,
+			Callback = function(text) imported(Library:ImportConfig(text)) end,
 		})
 	end })
+	local readClip = getclipboard or fromclipboard
+	if readClip then
+		cf:AddButton({ Name = "Import Clipboard", Icon = "clippaste", ButtonText = "Import", Callback = function()
+			local okC, text = pcall(readClip)
+			imported(Library:ImportConfig(okC and text or ""))
+		end })
+	end
 	cf:AddButton({ Name = "Reset All Settings", Icon = "undo", ButtonText = "Reset", Callback = function()
 		Library:Confirm({
 			Type = "danger", Title = "Reset everything?", Content = "Every switch, slider and option goes back to its starting value.",
@@ -3805,7 +4127,7 @@ function Window:CreateSettingsTab(opts)
 		local okE, exec = pcall(function() return identifyexecutor and identifyexecutor() or "Unknown" end)
 		return table.concat({
 			"ZystrixUI " .. Library.Version .. "  |  " .. tostring(okE and exec or "Unknown"),
-			string.format("Theme %s  |  Scale %.2f  |  Anim %.1fx", Library.ThemeName, ScaleObj.Scale, P.AnimSpeed),
+			string.format("Theme %s  |  Size %dx%d  |  Anim %.1fx", Library.ThemeName, Win.W, Win.H, P.AnimSpeed),
 			string.format("FPS %d  |  Ping %d ms", math.floor(self.Fps + 0.5), math.floor(self.Ping + 0.5)),
 			string.format("Flags %d  |  Themed %d  |  Connections %d", flags, #Bound, #Library.Connections),
 			string.format("Tabs %d  |  Search index %d", #self.Tabs, #self.Index),
@@ -4839,7 +5161,7 @@ function Window:_applyBackground()
 	local name = Library.Background.Name
 	if name == "None" or not name then return end
 
-	local W, H = BASE_W, BASE_H - HEADER_H - 1
+	local W, H = Win.MaxW, Win.MaxH
 	local layer = new("Frame", { Name = "Backdrop", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 0, Active = false, Parent = self.Body })
 	self._bgLayer = layer
 
@@ -4933,7 +5255,7 @@ function Library:CreateWindow(opts)
 
 	local Main = new("Frame", {
 		Name = "Main", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(BASE_W, BASE_H), Parent = Gui,
+		Size = UDim2.fromOffset(Win.W, Win.H), Parent = Gui,
 	})
 	ScaleObj = new("UIScale", { Scale = fitScale(), Parent = Main })
 	MainFrame = Main
@@ -4952,8 +5274,7 @@ function Library:CreateWindow(opts)
 	corner(Outline, 12)
 	self.OutlineStroke = stroke(Outline)
 
-	local BODY_H = BASE_H - HEADER_H - 1
-	local Body = new("Frame", { Name = "Body", Position = UDim2.fromOffset(0, HEADER_H + 1), Size = UDim2.fromOffset(BASE_W, BODY_H), Parent = Canvas })
+	local Body = new("Frame", { Name = "Body", Position = UDim2.fromOffset(0, HEADER_H + 1), Size = UDim2.new(1, 0, 1, -(HEADER_H + 1)), Parent = Canvas })
 	self.Body = Body
 	self._bgItems, self._bgTweens = {}, {}
 	Hooks[#Hooks + 1] = function() self:_bgRecolor() end
@@ -5451,6 +5772,9 @@ function Library:CreateWindow(opts)
 		end
 	end)
 
+	self:_initLayout()
+	self:_initResize()
+	self:_initFade()
 	self:_initLight()
 
 	Canvas.GroupTransparency = 1
