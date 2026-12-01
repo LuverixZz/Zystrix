@@ -31,6 +31,45 @@ local CTRL_W = CTRL_SLOT * 3
 local TITLE_X = 54
 local TOG_SIZE = 40
 local FONT, FONT_BOLD = Enum.Font.GothamMedium, Enum.Font.GothamBold
+local FontActive = { Regular = FONT, Bold = FONT_BOLD }
+local TextObjs = setmetatable({}, { __mode = "k" })
+local FontHooks = {}
+local FontDefs = {
+	{ "Gotham", "GothamMedium", "GothamBold" },
+	{ "Builder Sans", "BuilderSansMedium", "BuilderSansBold" },
+	{ "Source Sans", "SourceSansSemibold", "SourceSansBold" },
+	{ "Arimo", "Arimo", "ArimoBold" },
+	{ "Ubuntu", "Ubuntu", "Ubuntu" },
+	{ "Nunito", "Nunito", "Nunito" },
+	{ "Roboto", "Roboto", "Roboto" },
+	{ "Roboto Mono", "RobotoMono", "RobotoMono" },
+	{ "Oswald", "Oswald", "Oswald" },
+	{ "Titillium", "TitilliumWeb", "TitilliumWeb" },
+	{ "Jura", "Jura", "Jura" },
+	{ "Josefin Sans", "JosefinSans", "JosefinSans" },
+	{ "Sci-Fi", "SciFi", "SciFi" },
+	{ "Michroma", "Michroma", "Michroma" },
+	{ "Fredoka", "FredokaOne", "FredokaOne" },
+	{ "Patrick Hand", "PatrickHand", "PatrickHand" },
+	{ "Merriweather", "Merriweather", "Merriweather" },
+	{ "Garamond", "Garamond", "Garamond" },
+	{ "Arcade", "Arcade", "Arcade" },
+}
+local FontSets, FontList = {}, {}
+for _, d in ipairs(FontDefs) do
+	local okR, reg = pcall(function() return Enum.Font[d[2]] end)
+	local okB, bold = pcall(function() return Enum.Font[d[3]] end)
+	if okR and okB and reg and bold then
+		FontSets[d[1]] = { reg, bold }
+		FontList[#FontList + 1] = d[1]
+	end
+end
+
+local function resolveFont(font)
+	if font == nil or font == FONT then return FontActive.Regular end
+	if font == FONT_BOLD then return FontActive.Bold end
+	return font
+end
 local ROOT = "ZystrixUI"
 
 local HasFS = (writefile and readfile and isfile and isfolder and makefolder) and true or false
@@ -102,6 +141,111 @@ local Themes = {
 		Text = Color3.fromRGB(250, 245, 236), SubText = Color3.fromRGB(165, 148, 120),
 		Accent = Color3.fromRGB(245, 158, 11), AccentText = Color3.fromRGB(24, 14, 0),
 	},
+	Prism = {
+		Background = Color3.fromRGB(9, 9, 12), Sidebar = Color3.fromRGB(13, 13, 18),
+		Card = Color3.fromRGB(18, 18, 25), Element = Color3.fromRGB(25, 25, 35),
+		Hover = Color3.fromRGB(35, 35, 49), Stroke = Color3.fromRGB(46, 46, 64),
+		Text = Color3.fromRGB(245, 245, 252), SubText = Color3.fromRGB(136, 136, 164),
+		Accent = Color3.fromRGB(120, 220, 255), AccentText = Color3.fromRGB(10, 10, 14),
+	},
+	Synthwave = {
+		Background = Color3.fromRGB(14, 8, 28), Sidebar = Color3.fromRGB(19, 11, 36),
+		Card = Color3.fromRGB(27, 16, 48), Element = Color3.fromRGB(37, 22, 64),
+		Hover = Color3.fromRGB(52, 31, 88), Stroke = Color3.fromRGB(72, 44, 118),
+		Text = Color3.fromRGB(250, 240, 255), SubText = Color3.fromRGB(160, 140, 196),
+		Accent = Color3.fromRGB(255, 64, 170), AccentText = Color3.fromRGB(255, 255, 255),
+	},
+	Cyberpunk = {
+		Background = Color3.fromRGB(10, 10, 8), Sidebar = Color3.fromRGB(15, 15, 11),
+		Card = Color3.fromRGB(22, 22, 15), Element = Color3.fromRGB(31, 30, 19),
+		Hover = Color3.fromRGB(45, 43, 25), Stroke = Color3.fromRGB(66, 62, 30),
+		Text = Color3.fromRGB(252, 250, 230), SubText = Color3.fromRGB(160, 156, 120),
+		Accent = Color3.fromRGB(252, 238, 10), AccentText = Color3.fromRGB(14, 12, 0),
+	},
+	Midnight = {
+		Background = Color3.fromRGB(7, 9, 20), Sidebar = Color3.fromRGB(10, 13, 28),
+		Card = Color3.fromRGB(15, 19, 40), Element = Color3.fromRGB(21, 27, 55),
+		Hover = Color3.fromRGB(30, 38, 76), Stroke = Color3.fromRGB(40, 51, 98),
+		Text = Color3.fromRGB(232, 237, 255), SubText = Color3.fromRGB(124, 136, 184),
+		Accent = Color3.fromRGB(99, 102, 241), AccentText = Color3.fromRGB(255, 255, 255),
+	},
+	Abyss = {
+		Background = Color3.fromRGB(5, 13, 16), Sidebar = Color3.fromRGB(7, 18, 22),
+		Card = Color3.fromRGB(11, 26, 32), Element = Color3.fromRGB(15, 36, 44),
+		Hover = Color3.fromRGB(21, 50, 60), Stroke = Color3.fromRGB(28, 66, 78),
+		Text = Color3.fromRGB(230, 250, 252), SubText = Color3.fromRGB(112, 160, 168),
+		Accent = Color3.fromRGB(34, 211, 238), AccentText = Color3.fromRGB(2, 20, 24),
+	},
+	Nord = {
+		Background = Color3.fromRGB(35, 40, 50), Sidebar = Color3.fromRGB(40, 46, 58),
+		Card = Color3.fromRGB(46, 52, 64), Element = Color3.fromRGB(59, 66, 82),
+		Hover = Color3.fromRGB(67, 76, 94), Stroke = Color3.fromRGB(76, 86, 106),
+		Text = Color3.fromRGB(236, 239, 244), SubText = Color3.fromRGB(150, 162, 182),
+		Accent = Color3.fromRGB(136, 192, 208), AccentText = Color3.fromRGB(30, 38, 48),
+	},
+	Dracula = {
+		Background = Color3.fromRGB(30, 31, 41), Sidebar = Color3.fromRGB(36, 37, 50),
+		Card = Color3.fromRGB(40, 42, 54), Element = Color3.fromRGB(52, 55, 70),
+		Hover = Color3.fromRGB(68, 71, 90), Stroke = Color3.fromRGB(84, 88, 112),
+		Text = Color3.fromRGB(248, 248, 242), SubText = Color3.fromRGB(150, 155, 190),
+		Accent = Color3.fromRGB(189, 147, 249), AccentText = Color3.fromRGB(30, 20, 50),
+	},
+	Mocha = {
+		Background = Color3.fromRGB(18, 13, 10), Sidebar = Color3.fromRGB(24, 18, 14),
+		Card = Color3.fromRGB(33, 25, 19), Element = Color3.fromRGB(44, 34, 26),
+		Hover = Color3.fromRGB(60, 47, 36), Stroke = Color3.fromRGB(80, 63, 48),
+		Text = Color3.fromRGB(245, 236, 226), SubText = Color3.fromRGB(170, 150, 130),
+		Accent = Color3.fromRGB(217, 159, 108), AccentText = Color3.fromRGB(30, 18, 8),
+	},
+	["Rose Gold"] = {
+		Background = Color3.fromRGB(20, 12, 13), Sidebar = Color3.fromRGB(27, 17, 18),
+		Card = Color3.fromRGB(37, 24, 25), Element = Color3.fromRGB(49, 32, 33),
+		Hover = Color3.fromRGB(66, 44, 45), Stroke = Color3.fromRGB(88, 60, 60),
+		Text = Color3.fromRGB(252, 238, 234), SubText = Color3.fromRGB(190, 150, 146),
+		Accent = Color3.fromRGB(232, 160, 150), AccentText = Color3.fromRGB(40, 14, 10),
+	},
+	Sunset = {
+		Background = Color3.fromRGB(20, 10, 14), Sidebar = Color3.fromRGB(28, 14, 18),
+		Card = Color3.fromRGB(38, 19, 24), Element = Color3.fromRGB(50, 26, 31),
+		Hover = Color3.fromRGB(68, 36, 40), Stroke = Color3.fromRGB(92, 50, 52),
+		Text = Color3.fromRGB(255, 242, 232), SubText = Color3.fromRGB(198, 152, 140),
+		Accent = Color3.fromRGB(255, 112, 67), AccentText = Color3.fromRGB(40, 10, 0),
+	},
+	Matrix = {
+		Background = Color3.fromRGB(2, 10, 4), Sidebar = Color3.fromRGB(3, 15, 6),
+		Card = Color3.fromRGB(5, 22, 9), Element = Color3.fromRGB(8, 32, 13),
+		Hover = Color3.fromRGB(12, 46, 19), Stroke = Color3.fromRGB(18, 66, 28),
+		Text = Color3.fromRGB(200, 255, 210), SubText = Color3.fromRGB(90, 160, 104),
+		Accent = Color3.fromRGB(0, 255, 70), AccentText = Color3.fromRGB(0, 20, 6),
+	},
+	["Royal Gold"] = {
+		Background = Color3.fromRGB(11, 10, 8), Sidebar = Color3.fromRGB(16, 14, 10),
+		Card = Color3.fromRGB(24, 21, 15), Element = Color3.fromRGB(33, 29, 20),
+		Hover = Color3.fromRGB(46, 41, 28), Stroke = Color3.fromRGB(64, 56, 36),
+		Text = Color3.fromRGB(250, 244, 226), SubText = Color3.fromRGB(168, 156, 122),
+		Accent = Color3.fromRGB(212, 175, 55), AccentText = Color3.fromRGB(20, 14, 0),
+	},
+	Sakura = {
+		Background = Color3.fromRGB(253, 244, 247), Sidebar = Color3.fromRGB(248, 234, 240),
+		Card = Color3.fromRGB(255, 255, 255), Element = Color3.fromRGB(250, 238, 243),
+		Hover = Color3.fromRGB(243, 224, 233), Stroke = Color3.fromRGB(234, 208, 220),
+		Text = Color3.fromRGB(60, 28, 42), SubText = Color3.fromRGB(150, 108, 128),
+		Accent = Color3.fromRGB(219, 39, 119), AccentText = Color3.fromRGB(255, 255, 255),
+	},
+	Ice = {
+		Background = Color3.fromRGB(238, 246, 252), Sidebar = Color3.fromRGB(228, 239, 248),
+		Card = Color3.fromRGB(255, 255, 255), Element = Color3.fromRGB(234, 243, 250),
+		Hover = Color3.fromRGB(219, 232, 244), Stroke = Color3.fromRGB(200, 218, 235),
+		Text = Color3.fromRGB(16, 32, 52), SubText = Color3.fromRGB(96, 120, 148),
+		Accent = Color3.fromRGB(14, 165, 233), AccentText = Color3.fromRGB(255, 255, 255),
+	},
+	Lavender = {
+		Background = Color3.fromRGB(246, 243, 254), Sidebar = Color3.fromRGB(238, 233, 251),
+		Card = Color3.fromRGB(255, 255, 255), Element = Color3.fromRGB(242, 238, 252),
+		Hover = Color3.fromRGB(230, 223, 248), Stroke = Color3.fromRGB(214, 205, 240),
+		Text = Color3.fromRGB(32, 24, 56), SubText = Color3.fromRGB(116, 104, 156),
+		Accent = Color3.fromRGB(124, 92, 230), AccentText = Color3.fromRGB(255, 255, 255),
+	},
 }
 
 for _, t in pairs(Themes) do
@@ -113,8 +257,12 @@ for k, v in pairs(Themes.Aurora) do Theme[k] = v end
 
 local Library = {
 	Flags = {}, Options = {}, Connections = {}, Windows = {},
-	Version = "2.1.0", ThemeName = "Aurora",
-	ThemeList = { "Aurora", "Monochrome", "Crimson", "Ocean", "Emerald", "Violet", "Amber", "Daylight" },
+	Version = "2.2.0", ThemeName = "Aurora", FontName = "Gotham", FontList = FontList,
+	ThemeList = {
+		"Aurora", "Monochrome", "Prism", "Crimson", "Ocean", "Emerald", "Violet", "Amber", "Synthwave", "Cyberpunk",
+		"Midnight", "Abyss", "Nord", "Dracula", "Mocha", "Rose Gold", "Sunset", "Matrix", "Royal Gold",
+		"Daylight", "Sakura", "Ice", "Lavender",
+	},
 	Transparency = 0, ConfigFolder = ROOT, Listening = false,
 	Background = { Name = "Aurora", Intensity = 1 },
 	BackgroundList = { "Aurora", "Grid", "Particles", "None" },
@@ -195,6 +343,11 @@ local function new(class, props)
 		elseif k == "Ph" then bind(o, "PlaceholderColor3", v)
 		elseif k == "Stk" then bind(o, "Color", v)
 		else o[k] = v end
+	end
+	if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+		local bold = o.Font == FONT_BOLD
+		TextObjs[o] = bold
+		o.Font = bold and FontActive.Bold or FontActive.Regular
 	end
 	if parent then o.Parent = parent end
 	return o
@@ -693,6 +846,40 @@ end
 
 function Library:SetTheme(name) applyTheme(name, false) end
 
+function Library:SetFont(name)
+	local set = FontSets[name]
+	if not set then return end
+	Library.FontName = name
+	FontActive.Regular, FontActive.Bold = set[1], set[2]
+	for o, bold in pairs(TextObjs) do
+		pcall(function() o.Font = bold and set[2] or set[1] end)
+	end
+	for _, h in ipairs(FontHooks) do pcall(h) end
+end
+
+do
+	local hue, clock = 0, 0
+	connect(RunService.Heartbeat, function(dt)
+		if Library.ThemeName ~= "Prism" or Library.AccentOverride then return end
+		clock += dt
+		if clock < 0.5 then return end
+		clock = 0
+		hue = (hue + 0.01) % 1
+		local c = Color3.fromHSV(hue, 0.58, 1)
+		Theme.Accent = c
+		Theme.AccentText = Color3.fromRGB(10, 10, 14)
+		Theme.Soft = Theme.Element:Lerp(c, 0.16)
+		for _, b in ipairs(Bound) do
+			local key = b[3]
+			if key == "Accent" or key == "Soft" or key == "AccentText" then
+				local o = b[1]
+				if o.Parent then o[b[2]] = Theme[key] end
+			end
+		end
+		for _, h in ipairs(Hooks) do pcall(h, true) end
+	end)
+end
+
 function Library:SetAccent(color)
 	Library.AccentOverride = typeof(color) == "Color3" and color or nil
 	applyTheme(Library.ThemeName, true)
@@ -710,7 +897,7 @@ end
 
 local function textWidth(text, size, font)
 	local ok, sz = pcall(function()
-		return TextService:GetTextSize(tostring(text), size, font or FONT, Vector2.new(10000, 100))
+		return TextService:GetTextSize(tostring(text), size, resolveFont(font), Vector2.new(10000, 100))
 	end)
 	if ok and sz then return sz.X end
 	return #tostring(text) * size * 0.6
@@ -732,6 +919,7 @@ local function fitLine(lbl, maxSize, minSize, inset, fixedW)
 	end
 	connect(lbl:GetPropertyChangedSignal("AbsoluteSize"), refit)
 	connect(lbl:GetPropertyChangedSignal("Text"), refit)
+	connect(lbl:GetPropertyChangedSignal("Font"), refit)
 	task.defer(refit)
 	return refit
 end
@@ -848,7 +1036,7 @@ do
 		local bodyH = 0
 		if body ~= "" then
 			local okS, sz = pcall(function()
-				return TextService:GetTextSize(body, 12, FONT, Vector2.new(TEXT_W, 10000))
+				return TextService:GetTextSize(body, 12, resolveFont(FONT), Vector2.new(TEXT_W, 10000))
 			end)
 			bodyH = (okS and sz) and (math.ceil(sz.Y) + 2) or (math.ceil(#body / 32) * 15 + 2)
 		end
@@ -2400,7 +2588,10 @@ function Section:AddChips(o)
 
 	for i, name in ipairs(opts) do
 		local text = tostring(name)
-		local w = textService:GetTextSize(text, 11, FONT_BOLD, Vector2.new(1000, 26)).X + 26
+		local function chipW()
+			return textService:GetTextSize(text, 11, resolveFont(FONT_BOLD), Vector2.new(1000, 26)).X + 26
+		end
+		local w = chipW()
 		local f = new("TextLabel", {
 			Text = text, Font = FONT_BOLD, TextSize = 11, TextColor3 = Theme.SubText, BackgroundColor3 = Theme.Hover, BackgroundTransparency = 0,
 			Size = UDim2.fromOffset(w, 26), TextXAlignment = Enum.TextXAlignment.Center, LayoutOrder = i, Parent = wrap,
@@ -2409,6 +2600,9 @@ function Section:AddChips(o)
 		local st = new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = f })
 		local hit = hitZone(f, { ZIndex = 3 })
 		chips[name] = { Frame = f, Stroke = st }
+		FontHooks[#FontHooks + 1] = function()
+			if f.Parent then f.Size = UDim2.fromOffset(chipW(), 26) end
+		end
 		onHover(hit,
 				function() if not sel[name] then tween(f, { BackgroundColor3 = Theme.Stroke }, 0.12) end end,
 				function() paintChip(chips[name], sel[name] and true or false, false) end)
@@ -3614,8 +3808,8 @@ function Window:Dock(where)
 	closePopup()
 	self._restPos = nil
 	local w, h = Win.W * ScaleObj.Scale, Win.H * ScaleObj.Scale
-	local ox = d[1] == 0 and (14 + w / 2) or d[1] == 1 and -(14 + w / 2) or 0
-	local oy = d[2] == 0 and (46 + h / 2) or d[2] == 1 and -(14 + h / 2) or 0
+	local ox = d[1] == 0 and (14 + w / 2) or d[1] == 1 and -(28 + w / 2) or 0
+	local oy = d[2] == 0 and (46 + h / 2) or d[2] == 1 and -(30 + h / 2) or 0
 	tween(self.Main, { Position = UDim2.new(d[1], ox, d[2], oy) }, 0.45, Enum.EasingStyle.Quint)
 end
 
@@ -3630,6 +3824,7 @@ function Window:SetSize(w, h)
 	h = math.clamp(tonumber(h) or BASE_H, Win.MinH, math.max(Win.MinH, math.min(Win.MaxH, vp.Y * 0.95 / s)))
 	Win.W, Win.H = math.floor(w + 0.5), math.floor(h + 0.5)
 	self.Main.Size = UDim2.fromOffset(Win.W, Win.H)
+	if self._syncPill then self._syncPill() end
 end
 
 function Window:_initLayout()
@@ -3670,76 +3865,132 @@ function Window:ResetSize()
 end
 
 function Window:_syncGrip()
-	if self.ResizeGrip then self.ResizeGrip.Visible = Library.Prefs.Grip ~= false and not self.Maximized end
+	if self.GripLayer then
+		self.GripLayer.Visible = Library.Prefs.Grip ~= false and not self.Maximized and not self._gripHide
+	end
 end
 
 function Window:_initResize()
 	local main = self.Main
-	local hit, zone = hitZone(main, { AnchorPoint = Vector2.new(1, 1), Position = UDim2.fromScale(1, 1), Size = UDim2.fromOffset(24, 24), ZIndex = 40 })
-	self.ResizeGrip = zone
-	local lines = {}
-	for _, v in ipairs({ 4, 8, 12 }) do
-		local l = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -v, 1, -v), Size = UDim2.fromOffset(v, 2),
-			Rotation = -45, Bg = "SubText", BackgroundTransparency = 0.35, ZIndex = 41, Parent = zone,
-		})
-		round(l)
-		lines[#lines + 1] = l
-	end
+	local layer = new("Frame", { Name = "Grips", Size = UDim2.fromScale(1, 1), ZIndex = 40, Parent = main })
+	self.GripLayer = layer
+
 	local badge = new("TextLabel", {
-		AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -28, 1, -8), Size = UDim2.fromOffset(0, 20), AutomaticSize = AutoX,
-		Bg = "Card", Fg = "Text", Font = FONT_BOLD, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 42, Parent = main,
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -14), Size = UDim2.fromOffset(0, 20), AutomaticSize = AutoX,
+		Bg = "Card", Fg = "Text", Font = FONT_BOLD, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 42, Parent = layer,
 	})
 	corner(badge, 6)
 	padding(badge, 8, 0, 8, 0)
 	stroke(badge)
 
-	local drag, lastTap = nil, 0
-	local function paint(on)
-		for _, l in ipairs(lines) do
-			tween(l, { BackgroundColor3 = on and Theme.Accent or Theme.SubText, BackgroundTransparency = on and 0 or 0.35 }, 0.15)
-		end
-	end
-	local function label() badge.Text = Win.W .. " x " .. Win.H end
-	onHover(hit, function() if not drag then paint(true) end end, function() if not drag then paint(false) end end)
+	local WHITE = Color3.fromRGB(255, 255, 255)
+	local GRIP_TRANS = 0.6
+	local TH, GAP = 3, 3.5
+	local CHIP = 17
 
-	connect(hit.InputBegan, function(i)
+	local handle = new("Frame", {
+		Name = "ResizeHandle", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -7, 1, -9),
+		Size = UDim2.fromOffset(CHIP, CHIP), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 41, Parent = layer,
+	})
+	local under = new("Frame", {
+		Position = UDim2.fromOffset(0, 1.7), Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(6, 6, 6),
+		BorderSizePixel = 0, ZIndex = 41, Parent = handle,
+	})
+	corner(under, 4)
+	local chip = new("Frame", {
+		Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(20, 20, 20), BorderSizePixel = 0, ZIndex = 42, Parent = handle,
+	})
+	corner(chip, 4)
+	new("UIStroke", {
+		Color = Color3.fromRGB(48, 48, 48), Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = chip,
+	})
+	for _, d in ipairs({ { 3, 1 }, { 2, 2 }, { 3, 2 }, { 1, 3 }, { 2, 3 }, { 3, 3 } }) do
+		local dot = new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(CHIP / 2 + (d[1] - 2) * 4, CHIP / 2 + (d[2] - 2) * 4),
+			Size = UDim2.fromOffset(2, 2), BackgroundColor3 = WHITE, BackgroundTransparency = GRIP_TRANS, BorderSizePixel = 0, ZIndex = 43, Parent = chip,
+		})
+		round(dot)
+	end
+
+	local pill = new("Frame", {
+		Name = "BottomGrip", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, GAP), Size = UDim2.fromOffset(120, TH),
+		BackgroundColor3 = WHITE, BackgroundTransparency = GRIP_TRANS, BorderSizePixel = 0, ZIndex = 41, Parent = layer,
+	})
+	round(pill)
+
+	local function syncPill()
+		pill.AnchorPoint = Vector2.new(0.5, 0)
+		pill.Position = UDim2.new(0.5, 0, 1, GAP)
+		pill.Size = UDim2.fromOffset(math.clamp(math.floor(Win.W * 0.1875 + 0.5), 56, 180), TH)
+	end
+	self._syncPill = syncPill
+	syncPill()
+	connect(main:GetPropertyChangedSignal("Size"), syncPill)
+
+	local cornerHit = hitZone(layer, {
+		AnchorPoint = Vector2.new(0, 0), Position = UDim2.new(1, -32, 1, -34), Size = UDim2.fromOffset(32, 34), ZIndex = 45,
+	})
+
+	local pillHit = hitZone(layer, {
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, -6), Size = UDim2.fromOffset(IS_TOUCH and 240 or 200, 28), ZIndex = 45,
+	})
+	local function pillCan() return not self.Maximized and not Library.Prefs.LockWindow end
+	draggable(pillHit, main, nil, { canDrag = pillCan })
+	connect(pillHit.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
-		if self.Maximized or not grabFree() then return end
-		closePopup()
-		local now = os.clock()
-		if now - lastTap < 0.3 then
-			lastTap = 0
-			self:ResetSize()
-			label()
-			return
-		end
-		lastTap = now
-		grab(i)
-		drag = { p = i.Position, w = Win.W, h = Win.H, tl = main.AbsolutePosition, pos = main.Position }
-		label()
-		badge.Visible = true
-		paint(true)
+		if not pillCan() then return end
 		local con
 		con = i.Changed:Connect(function()
 			if i.UserInputState ~= Enum.UserInputState.End and i.UserInputState ~= Enum.UserInputState.Cancel then return end
 			con:Disconnect()
-			drag = nil
-			badge.Visible = false
-			paint(false)
 			Library._dirty = true
 		end)
 	end)
 
+	local drag, lastTap = nil, 0
+	local function label() badge.Text = Win.W .. " x " .. Win.H end
+
+	local function attach(hit, mode)
+		connect(hit.InputBegan, function(i)
+			if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+			if self.Maximized or not grabFree() then return end
+			closePopup()
+			local now = os.clock()
+			if now - lastTap < 0.3 then
+				lastTap = 0
+				self:ResetSize()
+				label()
+				return
+			end
+			lastTap = now
+			grab(i)
+			drag = { input = i, p = i.Position, w = Win.W, h = Win.H, tl = main.AbsolutePosition, pos = main.Position, mode = mode }
+			label()
+			badge.Visible = true
+			local con
+			con = i.Changed:Connect(function()
+				if i.UserInputState ~= Enum.UserInputState.End and i.UserInputState ~= Enum.UserInputState.Cancel then return end
+				con:Disconnect()
+				drag = nil
+				badge.Visible = false
+				Library._dirty = true
+			end)
+		end)
+	end
+	attach(cornerHit, "both")
+
 	connect(UserInputService.InputChanged, function(i)
 		if not drag or (i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch) then return end
+		if drag.input.UserInputType == Enum.UserInputType.Touch and i ~= drag.input then return end
 		local s = ScaleObj.Scale
 		local vp = viewport()
 		local d = i.Position - drag.p
-		self:SetSize(
-			math.min(drag.w + d.X / s, math.max(Win.MinW, (vp.X - drag.tl.X) / s)),
-			math.min(drag.h + d.Y / s, math.max(Win.MinH, (vp.Y - drag.tl.Y) / s))
-		)
+		local nw = drag.w
+		if drag.mode ~= "h" then
+			nw = math.min(drag.w + d.X / s, math.max(Win.MinW, (vp.X - drag.tl.X) / s))
+		end
+		local nh = math.min(drag.h + d.Y / s, math.max(Win.MinH, (vp.Y - drag.tl.Y) / s))
+		self:SetSize(nw, nh)
 		local p = drag.pos
 		main.Position = UDim2.new(p.X.Scale, p.X.Offset + (Win.W - drag.w) * s / 2, p.Y.Scale, p.Y.Offset + (Win.H - drag.h) * s / 2)
 		label()
@@ -3829,18 +4080,26 @@ function Window:Toggle(state)
 		if rim then rim.Transparency = 1 end
 		if shadow then shadow:Set(false) end
 		if ctrls then ctrls.Visible = false end
+		self._gripHide = true
+		self:_syncGrip()
 		tween(main, { Position = rest }, 0.5, Enum.EasingStyle.Quint)
 		tween(canvas, { GroupTransparency = 0 }, 0.26, Enum.EasingStyle.Quad)
 		if rim then tween(rim, { Transparency = 0 }, 0.35, Enum.EasingStyle.Quad) end
 		if shadow then shadow:Fade(true, 0.4) end
 		task.delay(0.12, function()
-			if self._tgTok == tok and ctrls then ctrls.Visible = true end
+			if self._tgTok == tok then
+				if ctrls then ctrls.Visible = true end
+				self._gripHide = false
+				self:_syncGrip()
+			end
 		end)
 		task.delay(0.55, function()
 			if self._tgTok == tok then self._restPos = nil end
 		end)
 	else
 		if ctrls then ctrls.Visible = false end
+		self._gripHide = true
+		self:_syncGrip()
 		tween(main, { Position = lowered }, 0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 		tween(canvas, { GroupTransparency = 1 }, 0.2, Enum.EasingStyle.Quad)
 		if rim then tween(rim, { Transparency = 1 }, 0.2, Enum.EasingStyle.Quad) end
@@ -3902,6 +4161,9 @@ function Window:CreateSettingsTab(opts)
 	ap:AddDropdown({ Name = "Theme", Icon = "moon", Options = Library.ThemeList, Default = Library.ThemeName, AllowNone = false, Flag = "UI_Theme", Callback = function(v)
 		Library:SetTheme(v)
 		syncAccent()
+	end })
+	ap:AddDropdown({ Name = "Font", Icon = "edit", Options = Library.FontList, Default = Library.FontName, AllowNone = false, Flag = "UI_Font", Callback = function(v)
+		Library:SetFont(v)
 	end })
 	ap:AddToggle({ Name = "Custom Accent", Icon = "pipette", Default = false, Flag = "UI_AccentOn", Callback = function(v)
 		Library:SetAccent(v and accent and accent.Value or nil)
@@ -4820,7 +5082,7 @@ do
 		local textH = 0
 		if body ~= "" then
 			local okS, sz = pcall(function()
-				return TextService:GetTextSize(body, 12, FONT, Vector2.new(textW, 10000))
+				return TextService:GetTextSize(body, 12, resolveFont(FONT), Vector2.new(textW, 10000))
 			end)
 			textH = (okS and sz) and (math.ceil(sz.Y) + 3) or (math.ceil(#body / 44) * 15 + 3)
 		end
@@ -5911,7 +6173,7 @@ local function RunDemo()
 local Window = Library:CreateWindow({
 	Title = "ZystrixUI Tester",
 	Subtitle = "Component playground",
-	Version = "v2.1",
+	Version = "v2.2",
 	ConfigFolder = "ZystrixTester",
 	ToggleKey = Enum.KeyCode.J,
 	Discord = "discord.gg/yourinvite",
