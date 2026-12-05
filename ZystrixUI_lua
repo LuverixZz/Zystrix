@@ -26,6 +26,7 @@ end
 local BASE_W, BASE_H = 640, 400
 local Win = { W = BASE_W, H = BASE_H, MinW = 460, MinH = 300, MaxW = 1200, MaxH = 800 }
 local HEADER_H, SIDEBAR_W, SEC_H = 46, 150, 40
+local SIDE_GAP = 10
 local CTRL_BTN, CTRL_SLOT = 36, 42
 local CTRL_W = CTRL_SLOT * 3
 local TITLE_X = 54
@@ -34,6 +35,8 @@ local FONT, FONT_BOLD = Enum.Font.GothamMedium, Enum.Font.GothamBold
 local FontActive = { Regular = FONT, Bold = FONT_BOLD }
 local TextObjs = setmetatable({}, { __mode = "k" })
 local FontHooks = {}
+local FontSets, FontList = {}, {}
+do
 local FontDefs = {
 	{ "Gotham", "GothamMedium", "GothamBold" },
 	{ "Builder Sans", "BuilderSansMedium", "BuilderSansBold" },
@@ -55,7 +58,6 @@ local FontDefs = {
 	{ "Garamond", "Garamond", "Garamond" },
 	{ "Arcade", "Arcade", "Arcade" },
 }
-local FontSets, FontList = {}, {}
 for _, d in ipairs(FontDefs) do
 	local okR, reg = pcall(function() return Enum.Font[d[2]] end)
 	local okB, bold = pcall(function() return Enum.Font[d[3]] end)
@@ -63,6 +65,7 @@ for _, d in ipairs(FontDefs) do
 		FontSets[d[1]] = { reg, bold }
 		FontList[#FontList + 1] = d[1]
 	end
+end
 end
 
 local function resolveFont(font)
@@ -264,11 +267,11 @@ local Library = {
 		"Daylight", "Sakura", "Ice", "Lavender",
 	},
 	Transparency = 0, ConfigFolder = ROOT, Listening = false,
-	Background = { Name = "Aurora", Intensity = 1 },
-	BackgroundList = { "Aurora", "Grid", "Particles", "None" },
+	Background = { Name = "Aurora", Intensity = 1, Speed = 1, Color = nil },
+	BackgroundList = { "Aurora", "None" },
 	AccentOverride = nil, _dirty = false,
 	Prefs = {
-		AnimSpeed = 1, LockWindow = false, ConfirmClose = true, Grip = true, FadeIdle = false, FadeLevel = 0.5,
+		AnimSpeed = 1, ScaleMul = 1, LockWindow = false, ConfirmClose = true, Grip = true, FadeIdle = false, FadeLevel = 0.5,
 		NotifyDND = false, NotifyDur = 1, NotifyMax = 5,
 		AutoRejoin = false, RejoinDelay = 3, AutoSave = false, AutoSaveEvery = 60,
 	},
@@ -1414,6 +1417,7 @@ function Library:Unload()
 	if SliderLock.Active then pcall(SliderLock.Active) end
 	if Library._noRender then pcall(function() RunService:Set3dRenderingEnabled(true) end) end
 	if Library._prevCap ~= nil and setfpscap then pcall(setfpscap, Library._prevCap) end
+	if Library._blur then pcall(function() Library._blur:Destroy() end) end
 	for _, c in ipairs(Library.Connections) do pcall(function() c:Disconnect() end) end
 	Library.Connections = {}
 	pcall(function() Gui:Destroy() end)
@@ -1547,7 +1551,8 @@ local function restHover() return Theme.Hover end
 function Section:AddToggle(o)
 	local row = makeRow(self, 40)
 	indexItem(self, o.Name, "Toggle", row, o.Icon)
-	rowLabel(row, o.Name, UDim2.new(1, -68, 1, 0), rowIcon(row, o.Icon))
+	local hasGear = type(o.Options) == "function"
+	rowLabel(row, o.Name, UDim2.new(1, hasGear and -102 or -68, 1, 0), rowIcon(row, o.Icon))
 
 	local PW, PH, KS, PAD = 46, 24, 18, 3
 	local pill = new("Frame", {
@@ -1568,9 +1573,11 @@ function Section:AddToggle(o)
 		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(0, 0),
 		ImageTransparency = 1, Img = "Accent", Parent = knob,
 	})
+	local dash = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(8, 2), Bg = "Hover", Parent = knob })
+	round(dash)
 
 	local hit = hitZone(row, {
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(HIT_W, 40),
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(hasGear and 64 or HIT_W, 40),
 	})
 
 	local obj = { Type = "Toggle", Value = o.Default and true or false }
@@ -1592,8 +1599,10 @@ function Section:AddToggle(o)
 			knob.Size = UDim2.fromOffset(KS, KS)
 			tick.Size = on and UDim2.fromOffset(11, 11) or UDim2.fromOffset(0, 0)
 			tick.ImageTransparency = on and 0 or 1
+			dash.BackgroundTransparency = on and 1 or 0
 			return
 		end
+		tween(dash, { BackgroundTransparency = on and 1 or 0 }, 0.14, Enum.EasingStyle.Quad)
 		tween(pill, { BackgroundColor3 = bg }, 0.14, Enum.EasingStyle.Quad)
 		tween(pst, { Color = bd }, 0.14, Enum.EasingStyle.Quad)
 		tween(knob, { BackgroundColor3 = kc }, 0.14, Enum.EasingStyle.Quad)
@@ -1648,6 +1657,91 @@ function Section:AddToggle(o)
 	end
 	function obj:Get() return self.Value end
 	onClick(hit, function(pos) obj:Set(not obj.Value, false, pos or true) end)
+
+	if hasGear then
+		local gear = new("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -68, 0.5, 0), Size = UDim2.fromOffset(26, 26), Bg = "Hover", Parent = row,
+		})
+		corner(gear, 8)
+		local gst = stroke(gear)
+		local gsc = new("UIScale", { Parent = gear })
+		local gicon = makeIcon(gear, "settings", 14, "SubText", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+		local gz = hitZone(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -64, 0.5, 0), Size = UDim2.fromOffset(34, 40), ZIndex = 3 })
+
+		local drawer = new("Frame", { Size = UDim2.new(1, 0, 0, 0), Visible = false, ClipsDescendants = true, LayoutOrder = self:_next(), Parent = self.Content })
+		local inner = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AutoY, Bg = "Card", Parent = drawer })
+		corner(inner, 8)
+		stroke(inner)
+		padding(inner, 6, 6, 6, 6)
+		local il = listLayout(inner, 5)
+		local sub = setmetatable({
+			Tab = self.Tab, Name = o.Name, Content = inner, Scroll = self.Scroll, Order = 0, Collapsed = true, _tok = 0,
+		}, Section)
+		local okb, errb = pcall(o.Options, sub, obj)
+		if not okb then warn("ZystrixUI gear options failed: " .. tostring(errb)) end
+
+		local tok = 0
+		local function setOpen(v)
+			v = v and true or false
+			if sub.Collapsed == not v then return end
+			sub.Collapsed = not v
+			tok += 1
+			local my = tok
+			tween(gicon, { Rotation = v and 90 or 0 }, 0.35, Enum.EasingStyle.Back)
+			tween(gst, { Color = v and Theme.Accent or Theme.Stroke }, 0.18)
+			tween(gear, { BackgroundColor3 = v and Theme.Accent or Theme.Hover }, 0.18)
+			tintIcon(gicon, v and Theme.AccentText or Theme.SubText, 0.18)
+			local sc = math.max(getScale(), 0.05)
+			if v then
+				drawer.AutomaticSize = AutoNone
+				drawer.Size = UDim2.new(1, 0, 0, 0)
+				drawer.Visible = true
+				local target = il.AbsoluteContentSize.Y / sc + 12
+				local tw = tween(drawer, { Size = UDim2.new(1, 0, 0, target) }, 0.3, Enum.EasingStyle.Back)
+				tw.Completed:Connect(function()
+					if tok == my and not sub.Collapsed then drawer.AutomaticSize = AutoY end
+				end)
+			else
+				local cur = drawer.AbsoluteSize.Y / sc
+				drawer.AutomaticSize = AutoNone
+				drawer.Size = UDim2.new(1, 0, 0, cur)
+				tween(drawer, { Size = UDim2.new(1, 0, 0, 0) }, 0.22)
+				task.delay(0.24, function()
+					if tok == my and sub.Collapsed then drawer.Visible = false end
+				end)
+			end
+		end
+		function sub:SetCollapsed(v) setOpen(not v) end
+		obj.Drawer = sub
+		Hooks[#Hooks + 1] = function(instant)
+			local v = not sub.Collapsed
+			tween(gst, { Color = v and Theme.Accent or Theme.Stroke }, instant and 0 or 0.2)
+			tween(gear, { BackgroundColor3 = v and Theme.Accent or Theme.Hover }, instant and 0 or 0.2)
+			tintIcon(gicon, v and Theme.AccentText or Theme.SubText, instant and 0 or 0.2)
+		end
+		onHover(gz,
+			function()
+				tween(gsc, { Scale = 1.1 }, 0.15, Enum.EasingStyle.Back)
+				if sub.Collapsed then
+					tween(gear, { BackgroundColor3 = Theme.Stroke }, 0.12)
+					tintIcon(gicon, Theme.Text, 0.12)
+				end
+			end,
+			function()
+				tween(gsc, { Scale = 1 }, 0.2)
+				if sub.Collapsed then
+					tween(gear, { BackgroundColor3 = Theme.Hover }, 0.18)
+					tintIcon(gicon, Theme.SubText, 0.18)
+				end
+			end)
+		connect(gz.MouseButton1Down, function() tween(gsc, { Scale = 0.88 }, 0.06) end)
+		connect(gz.MouseButton1Up, function() tween(gsc, { Scale = 1 }, 0.25, Enum.EasingStyle.Back) end)
+		onClick(gz, function()
+			closePopup()
+			setOpen(sub.Collapsed)
+		end, true)
+	end
+
 	register(obj, o)
 	return obj
 end
@@ -1751,6 +1845,15 @@ function Section:AddSlider(o)
 		local s = uiScale(knob)
 	end
 
+	onHover(hit,
+		function()
+			if dragging then return end
+			tween(knob, { Size = UDim2.fromOffset(16, 16) }, 0.16, Enum.EasingStyle.Back)
+		end,
+		function()
+			if dragging then return end
+			tween(knob, { Size = UDim2.fromOffset(14, 14) }, 0.2)
+		end)
 	connect(hit.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 		if not grabFree() then return end
@@ -1827,6 +1930,7 @@ function Section:AddSlider(o)
 	end
 	obj:Set(o.Default or min, true)
 	fillTime, fillStyle = 0.08, Enum.EasingStyle.Quad
+
 	register(obj, o)
 	return obj
 end
@@ -1839,7 +1943,8 @@ function Section:AddDropdown(o)
 	corner(box, 6)
 	sideControl(box)
 	local bstroke = stroke(box)
-	local txt = new("TextLabel", { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -28, 1, 0), Fg = "Text", TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd, Parent = box })
+	local txt = new("TextLabel", { Position = UDim2.fromOffset(8, 0), Size = UDim2.new(1, -36, 1, 0), Fg = "Text", TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd, Parent = box })
+	new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -25, 0.5, 0), Size = UDim2.fromOffset(1, 12), Bg = "Stroke", Parent = box })
 	local arrow = makeIcon(box, "chevron", 12, "SubText", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -7, 0.5, 0) })
 	local hit = hitZone(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.5, 0, 1, 0) })
 	hoverRow(row, hit)
@@ -1899,15 +2004,24 @@ function Section:AddDropdown(o)
 		local abs, size = box.AbsolutePosition, box.AbsoluteSize
 		local w = size.X / scale
 		local h = math.min(n, 6) * 28 + 8
-		local up = (abs.Y + size.Y + 4 + h * scale) > Gui.AbsoluteSize.Y
 
 		local blocker = new("TextButton", { Size = UDim2.fromScale(1, 1), ZIndex = 50, Parent = Gui })
 		local popup = new("Frame", {
-			AnchorPoint = Vector2.new(0, up and 1 or 0),
-			Position = UDim2.fromOffset(abs.X, up and abs.Y - 4 or abs.Y + size.Y + 4),
 			Size = UDim2.fromOffset(w, 0), Bg = "Card", ClipsDescendants = true, ZIndex = 51, Parent = Gui,
 		})
-		corner(popup, 8)
+		local function place()
+			if not box.Parent or not popup.Parent then return end
+			local a, z = box.AbsolutePosition, box.AbsoluteSize
+			local ph = h * scale
+			local below = Gui.AbsoluteSize.Y - (a.Y + z.Y + 4)
+			local above = a.Y - 4
+			local goUp = below < ph and above > below
+			popup.AnchorPoint = Vector2.new(0, goUp and 1 or 0)
+			popup.Position = UDim2.fromOffset(a.X, goUp and a.Y - 4 or a.Y + z.Y + 4)
+		end
+		place()
+		local placeCon = box:GetPropertyChangedSignal("AbsolutePosition"):Connect(place)
+		corner(popup, 10)
 		stroke(popup)
 		new("UIScale", { Scale = scale, Parent = popup })
 		local sc = new("ScrollingFrame", {
@@ -1925,25 +2039,36 @@ function Section:AddDropdown(o)
 				TextTruncate = Enum.TextTruncate.AtEnd, Parent = sc,
 			})
 			corner(item, 6)
-			local pad = padding(item, 8, 0, 8, 0)
+			local rest = selected and 16 or 8
+			local pad = padding(item, rest, 0, 8, 0)
+			local mark
+			if selected then
+				mark = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 5 - rest, 0.5, 0), Size = UDim2.fromOffset(3, 12), Bg = "Accent", Parent = item })
+				round(mark)
+			end
+			local function setPad(v, t, style)
+				tween(pad, { PaddingLeft = UDim.new(0, v) }, t, style)
+				if mark then tween(mark, { Position = UDim2.new(0, 5 - v, 0.5, 0) }, t, style) end
+			end
 			if idx <= 6 then
 				item.TextTransparency = 1
-				pad.PaddingLeft = UDim.new(0, 20)
+				pad.PaddingLeft = UDim.new(0, rest + 12)
+				if mark then mark.Position = UDim2.new(0, 5 - (rest + 12), 0.5, 0) end
 				task.delay(0.03 + idx * 0.025, function()
 					if item.Parent then
 						tween(item, { TextTransparency = 0 }, 0.2)
-						tween(pad, { PaddingLeft = UDim.new(0, 8) }, 0.3, Enum.EasingStyle.Back)
+						setPad(rest, 0.3, Enum.EasingStyle.Back)
 					end
 				end)
 			end
 			onHover(item,
 				function()
 					tween(item, { BackgroundTransparency = 0 }, 0.12)
-					tween(pad, { PaddingLeft = UDim.new(0, 12) }, 0.16)
+					setPad(rest + 4, 0.16)
 				end,
 				function()
 					tween(item, { BackgroundTransparency = 1 }, 0.15)
-					tween(pad, { PaddingLeft = UDim.new(0, 8) }, 0.18)
+					setPad(rest, 0.18)
 				end)
 			onClick(item, function()
 				item.BackgroundColor3 = Theme.Accent
@@ -1964,6 +2089,7 @@ function Section:AddDropdown(o)
 		local function close()
 			isOpen = false
 			if scrollCon then scrollCon:Disconnect() end
+			placeCon:Disconnect()
 			tween(arrow, { Rotation = 0 }, 0.3, Enum.EasingStyle.Back)
 			tween(bstroke, { Color = Theme.Stroke }, 0.2)
 			tween(popup, { Size = UDim2.fromOffset(w, 0) }, 0.15)
@@ -2070,6 +2196,7 @@ function Section:AddTextbox(o)
 	indexItem(self, o.Name, "Textbox", row, o.Icon)
 	rowLabel(row, o.Name, SIDE_LABEL, rowIcon(row, o.Icon))
 	local zone = hitZone(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.new(0.5, 0, 1, 0) })
+	hoverRow(row, zone)
 	local tb = new("TextBox", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = SIDE_BOX,
 		Bg = "Hover", Fg = "Text", Ph = "SubText", PlaceholderText = o.Placeholder or "", Text = o.Default or "",
@@ -2119,6 +2246,7 @@ function Section:AddKeybind(o)
 	local kshift = rowIcon(row, o.Icon)
 	local klbl = rowLabel(row, o.Name, UDim2.new(1, -126, 1, 0), kshift)
 	local zone = hitZone(row, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(HIT_W, 36) })
+	hoverRow(row, zone)
 	local btn = new("TextButton", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(0, 24),
 		AutomaticSize = AutoX, Bg = "Hover", Fg = "Text", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center,
@@ -2275,12 +2403,12 @@ function Section:AddCheckbox(o)
 	indexItem(self, o.Name, "Checkbox", row, o.Icon)
 	rowLabel(row, o.Name, UDim2.new(1, -56, 1, 0), rowIcon(row, o.Icon))
 
-	local BS = 22
+	local BS = 20
 	local box = new("Frame", {
 		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(BS, BS),
 		BackgroundColor3 = Theme.Hover, BackgroundTransparency = 0, Parent = row,
 	})
-	corner(box, 7)
+	corner(box, 6)
 	local bst = new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = box })
 	gradient(box, 200)
 	local tick = new("ImageLabel", {
@@ -2986,6 +3114,9 @@ function Section:AddLog(o)
 	stroke(clr)
 	makeIcon(clr, "trash", 12, "SubText", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
 	local clrHit = hitZone(clr, { ZIndex = 4 })
+	onHover(clrHit,
+		function() tween(clr, { BackgroundColor3 = Theme.Accent }, 0.12) end,
+		function() tween(clr, { BackgroundColor3 = Theme.Hover }, 0.18) end)
 
 	local box = new("Frame", { Position = UDim2.fromOffset(8, 32), Size = UDim2.new(1, -16, 0, H), Bg = "Card", Parent = row })
 	corner(box, 7)
@@ -3068,18 +3199,27 @@ function Tab:AddSection(o)
 	gradient(card, 225)
 	listLayout(card, 0)
 
-	local header = new("Frame", { Size = UDim2.new(1, 0, 0, SEC_H), LayoutOrder = 1, Parent = card })
+	local hasDesc = type(o.Description) == "string" and o.Description ~= ""
+	local HH = hasDesc and 52 or SEC_H
+	local header = new("Frame", { Size = UDim2.new(1, 0, 0, HH), LayoutOrder = 1, Parent = card })
 	topLight(header, { Y = 1, Inset = 16 })
 	local hasIcon = o.Icon ~= nil
-	local lx = hasIcon and 44 or 12
+	local lx = hasIcon and 48 or 14
+	local tail = 38 + (o.Toggle and 52 or 0)
 	local secBox
 	if hasIcon then
-		secBox = iconTile(header, o.Icon, 24, 14, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0) })
+		secBox = iconTile(header, o.Icon, 26, 14, { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0) })
 	end
 	new("TextLabel", {
-		Text = string.upper(o.Name or "Section"), Font = FONT_BOLD, TextSize = 11, Fg = "SubText", Position = UDim2.fromOffset(lx, 0),
-		Size = UDim2.new(1, -(lx + 34), 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
+		Text = o.Name or "Section", Font = FONT_BOLD, TextSize = 13, Fg = "Text", Position = UDim2.fromOffset(lx, hasDesc and 9 or 0),
+		Size = UDim2.new(1, -(lx + tail), 0, hasDesc and 18 or HH), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
 	})
+	if hasDesc then
+		new("TextLabel", {
+			Text = o.Description, TextSize = 10, Fg = "SubText", Position = UDim2.fromOffset(lx, 28),
+			Size = UDim2.new(1, -(lx + tail), 0, 14), TextTruncate = Enum.TextTruncate.AtEnd, Parent = header,
+		})
+	end
 	local chev = makeIcon(header, "chevron", 14, "SubText", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Rotation = o.Collapsed and 0 or 180 })
 	local hz, hzone = hitZone(header, { Size = UDim2.fromScale(1, 1), ZIndex = 0 })
 	bind(hzone, "BackgroundColor3", "Hover")
@@ -3088,7 +3228,11 @@ function Tab:AddSection(o)
 		function() tween(hzone, { BackgroundTransparency = 0.6 }, 0.15) end,
 		function() tween(hzone, { BackgroundTransparency = 1 }, 0.2) end)
 
-	local content = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AutoY, LayoutOrder = 2, ClipsDescendants = true, Parent = card })
+	local wrap
+	if o.Toggle then
+		wrap = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AutoY, LayoutOrder = 2, Parent = card })
+	end
+	local content = new("Frame", { Size = UDim2.new(1, 0, 0, 0), AutomaticSize = AutoY, LayoutOrder = 2, ClipsDescendants = true, Parent = wrap or card })
 	padding(content, 8, 0, 8, 8)
 	local layout = listLayout(content, 5)
 
@@ -3100,6 +3244,49 @@ function Tab:AddSection(o)
 	if sec.Collapsed then
 		content.AutomaticSize = AutoNone
 		content.Size = UDim2.new(1, 0, 0, 0)
+	end
+
+	if o.Toggle then
+		local cfg = type(o.Toggle) == "table" and o.Toggle or {}
+		local MW, MH, MK = 38, 20, 14
+		local mt = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.fromOffset(MW, MH), BackgroundColor3 = Theme.Hover, Parent = header })
+		round(mt)
+		local mst = new("UIStroke", { Color = Theme.Stroke, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = mt })
+		local mk = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 3, 0.5, 0), Size = UDim2.fromOffset(MK, MK), BackgroundColor3 = Theme.SubText, Parent = mt })
+		round(mk)
+		local mtick = new("ImageLabel", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(0, 0), ImageTransparency = 1, Img = "Accent", Parent = mk })
+		if FX.Assets.tick then mtick.Image = FX.Assets.tick end
+		local mdash = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(6, 2), Bg = "Hover", Parent = mk })
+		round(mdash)
+		local dim = new("TextButton", { Size = UDim2.fromScale(1, 1), Bg = "Card", BackgroundTransparency = 0.35, ZIndex = 30, Visible = false, Parent = wrap })
+		local master = { Type = "Toggle", Value = cfg.Default ~= false }
+		sec.Master = master
+		local function paintMaster(instant)
+			local on = master.Value
+			local t = instant and 0 or 0.16
+			tween(mt, { BackgroundColor3 = on and Theme.Accent or Theme.Hover }, t)
+			tween(mst, { Color = on and Theme.Accent or Theme.Stroke }, t)
+			tween(mk, { BackgroundColor3 = on and Theme.AccentText or Theme.SubText, Position = UDim2.new(0, on and (MW - 3 - MK) or 3, 0.5, 0) }, instant and 0 or 0.3, Enum.EasingStyle.Back)
+			tween(mtick, { Size = on and UDim2.fromOffset(9, 9) or UDim2.fromOffset(0, 0), ImageTransparency = on and 0 or 1 }, instant and 0 or 0.25, Enum.EasingStyle.Back)
+			tween(mdash, { BackgroundTransparency = on and 1 or 0 }, t)
+			dim.Visible = not on
+		end
+		Hooks[#Hooks + 1] = function(instant) paintMaster(instant) end
+		function master:Set(v, silent)
+			v = v and true or false
+			local changed = v ~= self.Value
+			self.Value = v
+			if changed then paintMaster(false) end
+			if silent then quiet(self) else fire(self, cfg) end
+		end
+		function master:Get() return self.Value end
+		paintMaster(true)
+		register(master, cfg)
+		local mz = hitZone(header, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -30, 0.5, 0), Size = UDim2.fromOffset(54, 36), ZIndex = 3 })
+		onHover(mz,
+			function() FX.scaleTo(mt, 1.08, 0.18, Enum.EasingStyle.Back) end,
+			function() FX.scaleTo(mt, 1, 0.2) end)
+		onClick(mz, function() master:Set(not master.Value) end)
 	end
 
 	local function apply()
@@ -3149,7 +3336,7 @@ end
 
 local function fitScale()
 	local vp = viewport()
-	local fit = math.min(1, vp.X * 0.85 / BASE_W, vp.Y * 0.88 / BASE_H)
+	local fit = math.min(1, vp.X * 0.85 / BASE_W, vp.Y * 0.88 / BASE_H) * (Library.Prefs.ScaleMul or 1)
 	local cap = math.min(2, vp.X * 0.97 / Win.W, vp.Y * 0.95 / Win.H)
 	return math.clamp(fit, math.min(0.4, cap), cap)
 end
@@ -3193,7 +3380,8 @@ local function paintTab(tab, instant)
 	local t = instant and 0 or 0.1
 	local on = tab.Active
 	tween(tab.Button, { BackgroundTransparency = on and 0 or 1 }, t)
-	tween(tab.Bar, { Size = UDim2.fromOffset(3, on and 16 or 0) }, t, Enum.EasingStyle.Quint)
+	tween(tab.Bar, { Size = UDim2.fromOffset(3, on and 18 or 0) }, t, Enum.EasingStyle.Quint)
+	if tab.Stk then tween(tab.Stk, { Transparency = on and 0.72 or 1, Color = Theme.Accent }, t) end
 	tween(tab.Label, { TextColor3 = on and Theme.Text or Theme.SubText }, t)
 	if tab.Icon then
 		tween(tab.IconTile, { BackgroundColor3 = on and Theme.Accent or Theme.Hover }, t)
@@ -3209,6 +3397,9 @@ function Window:_sub(parentTab)
 	parentTab.SubFrame = sf
 	parentTab.Chevron = makeIcon(parentTab.Button, "chevron", 12, "SubText", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0) })
 	local zh = hitZone(parentTab.Button, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 0, 0.5, 0), Size = UDim2.fromOffset(40, 34) })
+	onHover(zh,
+		function() tintIcon(parentTab.Chevron, Theme.Text, 0.12) end,
+		function() tintIcon(parentTab.Chevron, Theme.SubText, 0.18) end)
 	onClick(zh, function() Library._toggleSub(parentTab) end)
 	return sf
 end
@@ -3247,6 +3438,7 @@ function Window:AddTab(opts)
 	corner(btn, 9)
 	local bar = new("Frame", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 2, 0.5, 0), Size = UDim2.fromOffset(3, 0), Bg = "Accent", Parent = btn })
 	corner(bar, 2)
+	tab.Stk = new("UIStroke", { Color = Theme.Accent, Thickness = 1, Transparency = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn })
 	local hasIcon = opts.Icon ~= nil
 	if hasIcon then
 		local ts = isSub and 20 or 24
@@ -3276,10 +3468,18 @@ function Window:AddTab(opts)
 
 	onHover(btn,
 		function()
-			if not tab.Active then tween(btn, { BackgroundTransparency = 0.72 }, 0.1) end
+			if tab.Active then return end
+			tween(btn, { BackgroundTransparency = 0.55 }, 0.1)
+			tween(tab.Label, { TextColor3 = Theme.Text }, 0.1)
+			if tab.IconTile then tween(tab.IconTile, { BackgroundColor3 = Theme.Stroke }, 0.12) end
+			tween(bar, { Size = UDim2.fromOffset(3, 8) }, 0.15, Enum.EasingStyle.Quint)
 		end,
 		function()
-			if not tab.Active then tween(btn, { BackgroundTransparency = 1 }, 0.12) end
+			if tab.Active then return end
+			tween(btn, { BackgroundTransparency = 1 }, 0.12)
+			tween(tab.Label, { TextColor3 = Theme.SubText }, 0.12)
+			if tab.IconTile then tween(tab.IconTile, { BackgroundColor3 = Theme.Hover }, 0.15) end
+			tween(bar, { Size = UDim2.fromOffset(3, 0) }, 0.15, Enum.EasingStyle.Quint)
 		end)
 	connect(btn.InputBegan, function(i)
 		if i.UserInputType ~= Enum.UserInputType.Touch then return end
@@ -3825,6 +4025,7 @@ function Window:SetSize(w, h)
 	Win.W, Win.H = math.floor(w + 0.5), math.floor(h + 0.5)
 	self.Main.Size = UDim2.fromOffset(Win.W, Win.H)
 	if self._syncPill then self._syncPill() end
+	if self._sizeSync then self._sizeSync() end
 end
 
 function Window:_initLayout()
@@ -4153,14 +4354,28 @@ function Window:CreateSettingsTab(opts)
 		Description = opts.Description or "Appearance, lighting, window, notifications, performance and config tools.",
 	})
 
-	local ap = tab:AddSection({ Name = "Appearance", Icon = "palette", Side = "Left" })
+	local ap = tab:AddSection({ Name = "Appearance", Icon = "palette", Side = "Left", Description = "Theme, font and colors" })
 	local accent
 	local function syncAccent()
 		if accent and not Library.AccentOverride then accent:Set(Theme.Accent, true) end
 	end
-	ap:AddDropdown({ Name = "Theme", Icon = "moon", Options = Library.ThemeList, Default = Library.ThemeName, AllowNone = false, Flag = "UI_Theme", Callback = function(v)
+	local themeDD = ap:AddDropdown({ Name = "Theme", Icon = "moon", Options = Library.ThemeList, Default = Library.ThemeName, AllowNone = false, Flag = "UI_Theme", Callback = function(v)
 		Library:SetTheme(v)
 		syncAccent()
+	end })
+	local darkTheme = Library.ThemeName ~= "Daylight" and Library.ThemeName or "Aurora"
+	ap:AddToggle({ Name = "Light Mode", Icon = "sun", Default = Library.ThemeName == "Daylight", Flag = "UI_LightMode", Callback = function(v)
+		local goal
+		if v then
+			if Library.ThemeName ~= "Daylight" then darkTheme = Library.ThemeName end
+			goal = "Daylight"
+		else
+			goal = darkTheme
+		end
+		if Library.ThemeName == goal then return end
+		Library:SetTheme(goal)
+		syncAccent()
+		themeDD:Set(goal, true)
 	end })
 	ap:AddDropdown({ Name = "Font", Icon = "edit", Options = Library.FontList, Default = Library.FontName, AllowNone = false, Flag = "UI_Font", Callback = function(v)
 		Library:SetFont(v)
@@ -4175,35 +4390,129 @@ function Window:CreateSettingsTab(opts)
 	ap:AddSlider({ Name = "Transparency", Icon = "contrast", Min = 0, Max = 0.8, Increment = 0.01, Default = Library.Transparency, Flag = "UI_Transparency", Callback = function(v) Library:SetTransparency(v) end })
 	ap:AddDropdown({ Name = "Background", Icon = "image", Options = Library.BackgroundList, Default = Library.Background.Name, AllowNone = false, Flag = "UI_Background", Callback = function(v) Library:SetBackground(v) end })
 	ap:AddSlider({ Name = "Background Glow", Icon = "sparkles", Min = 0.2, Max = 2.5, Increment = 0.05, Default = Library.Background.Intensity, Suffix = "x", Flag = "UI_BackgroundGlow", Callback = function(v) Library:SetBackgroundIntensity(v) end })
+	ap:AddSlider({ Name = "Background Speed", Icon = "gauge", Min = 0.3, Max = 3, Increment = 0.1, Default = 1, Suffix = "x", Flag = "UI_BackgroundSpeed", Callback = function(v) Library:SetBackgroundSpeed(v) end })
+	local bgCol
+	ap:AddToggle({ Name = "Custom Background Color", Icon = "pipette", Default = false, Flag = "UI_BgColorOn", Callback = function(v)
+		Library:SetBackgroundColor(v and bgCol and bgCol.Value or nil)
+	end })
+	bgCol = ap:AddColorPicker({ Name = "Background Color", Icon = "brush", Default = Theme.Accent, Flag = "UI_BgColor", Callback = function(c)
+		if Library.Flags.UI_BgColorOn then Library:SetBackgroundColor(c) end
+	end })
 	ap:AddSlider({ Name = "Animation Speed", Icon = "bolt", Min = 0.5, Max = 3, Increment = 0.1, Default = P.AnimSpeed, Suffix = "x", Flag = "UI_AnimSpeed", Callback = function(v) P.AnimSpeed = v end })
 	ap:AddToggle({ Name = "Show User", Icon = "user", Default = true, Flag = "UI_ShowUser", Callback = function(v) self:SetUserVisible(v) end })
 	ap:AddToggle({ Name = "Show FPS", Icon = "pulse", Default = false, Flag = "UI_ShowFPS", Callback = function(v) self.ShowFPS = v self:_statsRefresh() end })
 	ap:AddToggle({ Name = "Show Ping", Icon = "wifi", Default = false, Flag = "UI_ShowPing", Callback = function(v) self.ShowPing = v self:_statsRefresh() end })
 
-	local lt = tab:AddSection({ Name = "Lighting", Icon = "sun", Side = "Left" })
+	local lt = tab:AddSection({ Name = "Lighting", Icon = "sun", Side = "Left", Description = "Edge sheen, cursor light" })
 	lt:AddToggle({ Name = "Edge Sheen", Icon = "wand", Default = true, Flag = "UI_Sheen", Callback = function(v) Library.Light.Glare = v end })
-	lt:AddToggle({ Name = "Cursor Light", Icon = "pointer", Default = true, Flag = "UI_CursorLight", Callback = function(v) Library.Light.Follow = v end })
-	lt:AddSlider({ Name = "Light Intensity", Icon = "bulb", Min = 0.2, Max = 2.5, Increment = 0.05, Default = 1, Suffix = "x", Flag = "UI_LightPower", Callback = function(v) Library.Light.Strength = v end })
+	lt:AddToggle({ Name = "Cursor Light", Icon = "pointer", Default = true, Flag = "UI_CursorLight", Callback = function(v) Library.Light.Follow = v end, Options = function(g)
+		g:AddSlider({ Name = "Light Intensity", Icon = "bulb", Min = 0.2, Max = 2.5, Increment = 0.05, Default = 1, Suffix = "x", Flag = "UI_LightPower", Callback = function(v) Library.Light.Strength = v end })
+	end })
 
-	local wn = tab:AddSection({ Name = "Window", Icon = "window", Side = "Left" })
-	wn:AddToggle({ Name = "Lock Position", Icon = "lock", Default = false, Flag = "UI_LockWindow", Callback = function(v) P.LockWindow = v end })
+	local wn = tab:AddSection({ Name = "Window", Icon = "window", Side = "Left", Description = "Position, size, idle" })
+	local levi
+	local function paintPin()
+		local grip = self.Main:FindFirstChild("BottomGrip", true)
+		if not grip then return end
+		local on = P.LockWindow and Library.Flags.UI_PinBar ~= false
+		tween(grip, { BackgroundColor3 = on and Theme.Accent or Color3.new(1, 1, 1), BackgroundTransparency = on and 0.1 or 0.6 }, 0.25)
+	end
+	local function paintLevi()
+		if levi then
+			levi:Cancel()
+			levi = nil
+		end
+		local cv = self.Canvas
+		if P.LockWindow and Library.Flags.UI_Levitate then
+			levi = TweenService:Create(cv, TweenInfo.new(2.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Position = UDim2.fromOffset(0, -4) })
+			levi:Play()
+		else
+			tween(cv, { Position = UDim2.fromOffset(0, 0) }, 0.3)
+		end
+	end
+	wn:AddToggle({ Name = "Pin Window", Icon = "pin", Default = false, Flag = "UI_LockWindow", Callback = function(v)
+		P.LockWindow = v
+		paintPin()
+		paintLevi()
+	end, Options = function(g)
+		g:AddToggle({ Name = "Pin Bar", Icon = "minimize", Default = true, Flag = "UI_PinBar", Callback = function() paintPin() end })
+		g:AddToggle({ Name = "Levitate", Icon = "ghost", Default = false, Flag = "UI_Levitate", Callback = function() paintLevi() end })
+	end })
 	wn:AddDropdown({ Name = "Dock Position", Icon = "anchor", Options = Library.DockList, Default = "Center", AllowNone = false, Callback = function(v) self:Dock(v) end })
 	wn:AddToggle({ Name = "Resize Handle", Icon = "resize", Default = true, Flag = "UI_Grip", Callback = function(v)
 		P.Grip = v
 		self:_syncGrip()
 	end })
 	wn:AddButton({ Name = "Reset Size", Icon = "minimize", ButtonText = "Default", Callback = function() self:ResetSize() end })
-	wn:AddToggle({ Name = "Fade When Idle", Icon = "ghost", Default = false, Flag = "UI_FadeIdle", Callback = function(v) P.FadeIdle = v end })
-	wn:AddSlider({ Name = "Fade Strength", Icon = "droplet", Min = 0.1, Max = 0.8, Increment = 0.05, Default = P.FadeLevel, Flag = "UI_FadeLevel", Callback = function(v) P.FadeLevel = v end })
+	local wSl, hSl
+	wSl = wn:AddSlider({ Name = "Menu Width", Icon = "resize", Min = Win.MinW, Max = Win.MaxW, Increment = 10, Default = Win.W, Callback = function(v) self:SetSize(v, Win.H) end })
+	hSl = wn:AddSlider({ Name = "Menu Height", Icon = "resize", Min = Win.MinH, Max = Win.MaxH, Increment = 10, Default = Win.H, Callback = function(v) self:SetSize(Win.W, v) end })
+	self._sizeSync = function()
+		wSl:Set(Win.W, true)
+		hSl:Set(Win.H, true)
+	end
+	wn:AddSlider({ Name = "UI Scale", Icon = "resize", Min = 0.6, Max = 1.5, Increment = 0.05, Default = 1, Suffix = "x", Flag = "UI_Scale", Callback = function(v)
+		P.ScaleMul = v
+		if ScaleObj and self.Visible and not self.Maximized then tween(ScaleObj, { Scale = fitScale() }, 0.2) end
+	end })
+	wn:AddToggle({ Name = "Fade When Idle", Icon = "ghost", Default = false, Flag = "UI_FadeIdle", Callback = function(v) P.FadeIdle = v end, Options = function(g)
+		g:AddSlider({ Name = "Fade Strength", Icon = "droplet", Min = 0.1, Max = 0.8, Increment = 0.05, Default = P.FadeLevel, Flag = "UI_FadeLevel", Callback = function(v) P.FadeLevel = v end })
+	end })
 	wn:AddToggle({ Name = "Start Hidden", Icon = "eyeoff", Default = false, Flag = "UI_StartHidden" })
 	wn:AddToggle({ Name = "Confirm On Close", Icon = "warning", Default = true, Flag = "UI_ConfirmClose", Callback = function(v) P.ConfirmClose = v end })
 
-	local kb = tab:AddSection({ Name = "Keybinds", Icon = "keyboard", Side = "Left" })
+	local sc = tab:AddSection({ Name = "Screen", Icon = "moon", Side = "Left", Description = "Dim and blur the game" })
+	local dim = new("Frame", {
+		Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1,
+		BorderSizePixel = 0, Active = false, ZIndex = 0, Parent = Gui,
+	})
+	local lighting = game:GetService("Lighting")
+	local dimOn, dimAmt, blurOn, blurAmt = false, 0.4, false, 12
+	local function applyScreen()
+		local open = self.Visible
+		tween(dim, { BackgroundTransparency = (dimOn and open) and (1 - dimAmt) or 1 }, 0.3)
+		if blurOn and not (Library._blur and Library._blur.Parent) then
+			local ok, fx = pcall(function()
+				local b = Instance.new("BlurEffect")
+				b.Name = "ZystrixBlur"
+				b.Size = 0
+				b.Parent = lighting
+				return b
+			end)
+			Library._blur = ok and fx or nil
+		end
+		local b = Library._blur
+		if b and b.Parent then tween(b, { Size = (blurOn and open) and blurAmt or 0 }, 0.3) end
+	end
+	sc:AddToggle({ Name = "Dim Game", Icon = "moon", Default = false, Flag = "UI_Dim", Callback = function(v) dimOn = v applyScreen() end })
+	sc:AddSlider({ Name = "Dim Strength", Icon = "contrast", Min = 0.1, Max = 0.8, Increment = 0.05, Default = dimAmt, Flag = "UI_DimAmount", Callback = function(v) dimAmt = v applyScreen() end })
+	sc:AddToggle({ Name = "Blur Game", Icon = "droplet", Default = false, Flag = "UI_Blur", Callback = function(v) blurOn = v applyScreen() end })
+	sc:AddSlider({ Name = "Blur Strength", Icon = "sparkles", Min = 2, Max = 24, Increment = 1, Default = blurAmt, Flag = "UI_BlurAmount", Callback = function(v) blurAmt = v applyScreen() end })
+	local lastOpen = self.Visible
+	connect(RunService.Heartbeat, function()
+		if self.Visible ~= lastOpen then
+			lastOpen = self.Visible
+			applyScreen()
+		end
+	end)
+
+	local kb = tab:AddSection({ Name = "Keybinds", Icon = "keyboard", Side = "Left", Description = "Interface shortcuts" })
 	kb:AddKeybind({ Name = "Toggle UI", Icon = "key", Default = self.ToggleKey, Flag = "UI_ToggleKey", Changed = function(k) if k then self.ToggleKey = k end end })
 	kb:AddKeybind({ Name = "Panic Key", Icon = "siren", Flag = "UI_PanicKey", Callback = function() Library:Unload() end })
+	kb:AddKeybind({ Name = "Maximize Key", Icon = "maximize", Flag = "UI_MaximizeKey", Callback = function()
+		if self.Visible then self:SetMaximized(not self.Maximized) end
+	end })
+	kb:AddKeybind({ Name = "Search Key", Icon = "search", Flag = "UI_SearchKey", Callback = function()
+		local wasHidden = not self.Visible
+		if wasHidden then self:Toggle(true) end
+		task.delay(wasHidden and 0.4 or 0.05, function()
+			local box = self.SearchBox
+			if box and box.Parent then pcall(function() box:CaptureFocus() end) end
+		end)
+	end })
 	kb:AddButton({ Name = "Unload UI", Icon = "power", Callback = function() self:RequestClose() end })
 
-	local nf = tab:AddSection({ Name = "Notifications", Icon = "bell", Side = "Right" })
+	local nf = tab:AddSection({ Name = "Notifications", Icon = "bell", Side = "Right", Description = "Placement and limits" })
 	nf:AddToggle({ Name = "Do Not Disturb", Icon = "bellOff", Default = false, Flag = "UI_DND", Callback = function(v) P.NotifyDND = v end })
 	nf:AddDropdown({ Name = "Position", Icon = "pin", Options = Library.NotifySides, Default = "Bottom Right", AllowNone = false, Flag = "UI_NotifySide", Callback = function(v) Library:SetNotifySide(v) end })
 	nf:AddSlider({ Name = "Duration Scale", Icon = "timer", Min = 0.5, Max = 3, Increment = 0.1, Default = P.NotifyDur, Suffix = "x", Flag = "UI_NotifyDur", Callback = function(v) P.NotifyDur = v end })
@@ -4212,15 +4521,34 @@ function Window:CreateSettingsTab(opts)
 		Library:Notify({ Type = "success", Title = "Preview", Content = "This is how notifications look with your settings.", Duration = 3 })
 	end })
 
-	local pf = tab:AddSection({ Name = "Performance", Icon = "cpu", Side = "Right" })
+	local pf = tab:AddSection({ Name = "Performance", Icon = "cpu", Side = "Right", Description = "FPS and auto rejoin" })
 	if setfpscap then
 		pf:AddDropdown({ Name = "FPS Limit", Icon = "gauge", Options = { "Default", "30", "60", "90", "120", "144", "240", "Unlimited" }, Default = "Default", AllowNone = false, Flag = "UI_FpsCap", Callback = function(v)
 			if Library._prevCap == nil then
 				local ok, cur = pcall(function() return getfpscap and getfpscap() end)
 				Library._prevCap = ok and tonumber(cur) or 60
 			end
-			pcall(setfpscap, v == "Default" and Library._prevCap or v == "Unlimited" and 0 or tonumber(v))
+			local cap = v == "Default" and Library._prevCap or v == "Unlimited" and 0 or tonumber(v)
+			Library._curCap = cap
+			pcall(setfpscap, cap)
 		end })
+		pf:AddDropdown({ Name = "Unfocused FPS", Icon = "gauge", Options = { "Off", "5", "10", "15", "30" }, Default = "Off", AllowNone = false, Flag = "UI_UnfocusedFps", Callback = function(v)
+			Library._unfocusedCap = tonumber(v)
+		end })
+		local unfocused = false
+		connect(UserInputService.WindowFocusReleased, function()
+			local n = Library._unfocusedCap
+			if not n or unfocused then return end
+			unfocused = true
+			local ok, cur = pcall(function() return getfpscap and getfpscap() end)
+			Library._focusPrev = Library._curCap or (ok and tonumber(cur)) or Library._prevCap or 60
+			pcall(setfpscap, n)
+		end)
+		connect(UserInputService.WindowFocused, function()
+			if not unfocused then return end
+			unfocused = false
+			pcall(setfpscap, Library._focusPrev or 60)
+		end)
 	end
 	pf:AddToggle({ Name = "Pause 3D Rendering", Icon = "pause", Default = false, Flag = "UI_NoRender", Callback = function(v)
 		Library._noRender = v
@@ -4240,7 +4568,7 @@ function Window:CreateSettingsTab(opts)
 		end)
 	end)
 
-	local cf = tab:AddSection({ Name = "Config", Icon = "folder", Side = "Right" })
+	local cf = tab:AddSection({ Name = "Config", Icon = "folder", Side = "Right", Description = "Save and load profiles" })
 	local nameBox = cf:AddTextbox({ Name = "Config Name", Icon = "edit", Placeholder = "MyConfig" })
 	local sel
 	local function notify(text, kind) Library:Notify({ Title = "Config", Content = text, Type = kind or "info", Icon = "save" }) end
@@ -4695,6 +5023,16 @@ function Window:CreateDashboard(opts)
 		new("TextLabel", { Text = opts.Discord, Fg = "Text", TextSize = 11, Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -34, 1, 0), TextTruncate = Enum.TextTruncate.AtEnd, Parent = invite })
 		makeIcon(invite, "copy", 13, "SubText", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -9, 0.5, 0) })
 		local hz = hitZone(disc, { ZIndex = 6 })
+		local invStroke = invite:FindFirstChildOfClass("UIStroke")
+		onHover(hz,
+			function()
+				tween(invite, { BackgroundColor3 = Theme.Hover }, 0.14)
+				if invStroke then tween(invStroke, { Color = Theme.Accent }, 0.14) end
+			end,
+			function()
+				tween(invite, { BackgroundColor3 = Theme.Element }, 0.2)
+				if invStroke then tween(invStroke, { Color = Theme.Stroke }, 0.2) end
+			end)
 		onClick(hz, function(pos)
 			local ok = copy(opts.Discord)
 			discSub.Text = ok and "Invite copied!" or "Clipboard not supported"
@@ -4722,6 +5060,9 @@ function Window:CreateDashboard(opts)
 	local fh = head(frCard, "users", "Friends", 40)
 	local refreshBtn = hitZone(fh, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(34, 30) })
 	local refreshIcon = makeIcon(fh, "refresh", 14, "SubText", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0) })
+	onHover(refreshBtn,
+		function() tintIcon(refreshIcon, Theme.Text, 0.12) end,
+		function() tintIcon(refreshIcon, Theme.SubText, 0.18) end)
 	local fg = grid(frCard, 2, TILE_H, UDim2.fromOffset(10, 40), UDim2.new(1, -20, 0, TILE_H * 2 + GAP))
 	local tIn = tile(fg, "In Server", "...", 1)
 	local tOn = tile(fg, "Online", "...", 2)
@@ -4791,6 +5132,9 @@ function Window:CreateDashboard(opts)
 		local lbl = new("TextLabel", { Text = m.label, Font = FONT_BOLD, TextSize = 9, Fg = "SubText", Size = UDim2.fromScale(1, 1), TextXAlignment = Enum.TextXAlignment.Center, Parent = box })
 		pills[i] = { box = box, lbl = lbl }
 		local hz = hitZone(box, { ZIndex = 6 })
+		onHover(hz,
+			function() if mode ~= i then tween(box, { BackgroundColor3 = Theme.Hover }, 0.12) end end,
+			function() if mode ~= i then tween(box, { BackgroundColor3 = Theme.Element }, 0.16) end end)
 		onClick(hz, function()
 			mode = i
 			paintPills()
@@ -5383,9 +5727,43 @@ function Window:_bgTrack(tw)
 end
 
 function Window:_bgLoop(obj, props, time, style, dir, reverses)
+	time = time / (Library.Background.Speed or 1)
 	local tw = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Sine, dir or Enum.EasingDirection.InOut, -1, reverses ~= false), props)
 	tw:Play()
 	return self:_bgTrack(tw)
+end
+
+function Window:_bgDrop(tw)
+	for i = #self._loops, 1, -1 do
+		if self._loops[i] == tw then table.remove(self._loops, i) break end
+	end
+	for i = #self._bgTweens, 1, -1 do
+		if self._bgTweens[i] == tw then table.remove(self._bgTweens, i) break end
+	end
+end
+
+function Window:_bgFlow(obj, from, to, dur, phase)
+	dur = dur / (Library.Background.Speed or 1)
+	phase = phase or 0
+	local function loop()
+		if not obj.Parent then return end
+		obj.Position = from
+		local tw = TweenService:Create(obj, TweenInfo.new(dur, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Position = to })
+		tw:Play()
+		self:_bgTrack(tw)
+	end
+	if phase <= 0.01 then
+		loop()
+		return
+	end
+	obj.Position = from:Lerp(to, phase)
+	local first = TweenService:Create(obj, TweenInfo.new(dur * (1 - phase), Enum.EasingStyle.Linear), { Position = to })
+	first:Play()
+	self:_bgTrack(first)
+	first.Completed:Connect(function(state)
+		self:_bgDrop(first)
+		if state == Enum.PlaybackState.Completed then loop() end
+	end)
 end
 
 function Window:_bgAdd(inst, prop, base, col)
@@ -5393,7 +5771,11 @@ function Window:_bgAdd(inst, prop, base, col)
 	self._bgItems[#self._bgItems + 1] = it
 	inst[prop] = 1 - math.clamp(base * (Library.Background.Intensity or 1), 0, 1)
 	if col then
-		local cp = (prop == "ImageTransparency") and "ImageColor3" or "BackgroundColor3"
+		local cp
+		if prop == "ImageTransparency" then cp = "ImageColor3"
+		elseif prop == "TextTransparency" then cp = "TextColor3"
+		elseif inst:IsA("UIStroke") then cp = "Color"
+		else cp = "BackgroundColor3" end
 		it.colorProp = cp
 		inst[cp] = col()
 	end
@@ -5417,76 +5799,39 @@ function Window:_bgRecolor()
 	end
 end
 
+do
+local function bgAcc() return Library.Background.Color or Theme.Accent end
+
 function Window:_applyBackground()
 	if not self.Body then return end
 	self:_clearBackground()
-	local name = Library.Background.Name
-	if name == "None" or not name then return end
-
-	local W, H = Win.MaxW, Win.MaxH
+	if Library.Background.Name ~= "Aurora" then return end
 	local layer = new("Frame", { Name = "Backdrop", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 0, Active = false, Parent = self.Body })
 	self._bgLayer = layer
-
-	if name == "Aurora" then
-		local glow = FX.Assets.glow
-		local function blob(w, h, x0, y0, x1, y1, base, col, time)
-			local b
-			if glow then
-				b = new("ImageLabel", { Image = glow, ScaleType = Enum.ScaleType.Stretch })
-			else
-				b = new("Frame")
-				round(b)
-			end
-			b.AnchorPoint = Vector2.new(0.5, 0.5)
-			b.Size = UDim2.fromOffset(w, h)
-			b.Position = UDim2.fromScale(x0, y0)
-			b.ZIndex = 0
-			b.Parent = layer
-			self:_bgAdd(b, glow and "ImageTransparency" or "BackgroundTransparency", base, col)
-			self:_bgLoop(b, { Position = UDim2.fromScale(x1, y1) }, time)
+	local glow = FX.Assets.glow
+	local function blob(w, h, x0, y0, x1, y1, base, col, time)
+		local b
+		if glow then
+			b = new("ImageLabel", { Image = glow, ScaleType = Enum.ScaleType.Stretch })
+		else
+			b = new("Frame")
+			round(b)
 		end
-		local function teal() return Theme.Accent:Lerp(Color3.fromRGB(40, 200, 190), 0.55) end
-		local function lime() return Theme.Accent:Lerp(Color3.fromRGB(190, 255, 90), 0.4) end
-		local function acc() return Theme.Accent end
-		blob(460, 320, 0.30, 0.15, 0.55, 0.40, 0.34, acc, 9)
-		blob(400, 300, 0.85, 0.90, 0.60, 0.62, 0.30, teal, 12)
-		blob(320, 240, 0.65, 0.05, 0.92, 0.30, 0.26, lime, 15)
-	elseif name == "Grid" then
-		local cell = 28
-		local cols, rows = math.ceil(W / cell) + 2, math.ceil(H / cell) + 2
-		local grid = new("Frame", { Size = UDim2.fromOffset(cols * cell, rows * cell), Position = UDim2.fromOffset(-cell, -cell), ZIndex = 0, Parent = layer })
-		local function stk() return Theme.Stroke:Lerp(Theme.Accent, 0.18) end
-		for i = 0, cols do
-			local l = new("Frame", { Position = UDim2.fromOffset(i * cell, 0), Size = UDim2.new(0, 1, 1, 0), ZIndex = 0, Parent = grid })
-			self:_bgAdd(l, "BackgroundTransparency", 0.7, stk)
-		end
-		for j = 0, rows do
-			local l = new("Frame", { Position = UDim2.fromOffset(0, j * cell), Size = UDim2.new(1, 0, 0, 1), ZIndex = 0, Parent = grid })
-			self:_bgAdd(l, "BackgroundTransparency", 0.7, stk)
-		end
-		self:_bgLoop(grid, { Position = UDim2.fromOffset(0, 0) }, 3.5, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, false)
-	elseif name == "Particles" then
-		local n = IS_TOUCH and 8 or 16
-		for _ = 1, n do
-			local sz = math.random(3, 7)
-			local x, y0 = math.random(), math.random()
-			local p = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(sz, sz), Position = UDim2.fromScale(x, y0), ZIndex = 0, Parent = layer })
-			round(p)
-			self:_bgAdd(p, "BackgroundTransparency", 0.28 + math.random() * 0.3, function() return Theme.Accent end)
-			local dur = 9 + math.random() * 9
-			local first = TweenService:Create(p, TweenInfo.new(dur * (y0 + 0.05) / 1.1, Enum.EasingStyle.Linear), { Position = UDim2.fromScale(x, -0.05) })
-			first:Play()
-			self:_bgTrack(first)
-			first.Completed:Connect(function(state)
-				for i = #self._loops, 1, -1 do
-					if self._loops[i] == first then table.remove(self._loops, i) break end
-				end
-				if state ~= Enum.PlaybackState.Completed or not p.Parent then return end
-				p.Position = UDim2.fromScale(x, 1.05)
-				self:_bgLoop(p, { Position = UDim2.fromScale(x, -0.05) }, dur, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, false)
-			end)
-		end
+		b.AnchorPoint = Vector2.new(0.5, 0.5)
+		b.Size = UDim2.fromOffset(w, h)
+		b.Position = UDim2.fromScale(x0, y0)
+		b.ZIndex = 0
+		b.Parent = layer
+		self:_bgAdd(b, glow and "ImageTransparency" or "BackgroundTransparency", base, col)
+		self:_bgLoop(b, { Position = UDim2.fromScale(x1, y1) }, time)
 	end
+	local function teal() return bgAcc():Lerp(Color3.fromRGB(40, 200, 190), 0.55) end
+	local function lime() return bgAcc():Lerp(Color3.fromRGB(190, 255, 90), 0.4) end
+	local function acc() return bgAcc() end
+	blob(460, 320, 0.30, 0.15, 0.55, 0.40, 0.34, acc, 9)
+	blob(400, 300, 0.85, 0.90, 0.60, 0.62, 0.30, teal, 12)
+	blob(320, 240, 0.65, 0.05, 0.92, 0.30, 0.26, lime, 15)
+end
 end
 
 function Library:SetBackground(name)
@@ -5494,6 +5839,29 @@ function Library:SetBackground(name)
 	Library.Background.Name = name
 	for _, w in ipairs(Library.Windows) do
 		if w._applyBackground then pcall(w._applyBackground, w) end
+	end
+end
+
+function Library:_rebuildBackground()
+	Library._bgTok = (Library._bgTok or 0) + 1
+	local my = Library._bgTok
+	task.delay(0.3, function()
+		if my ~= Library._bgTok then return end
+		for _, w in ipairs(Library.Windows) do
+			if w._applyBackground then pcall(w._applyBackground, w) end
+		end
+	end)
+end
+
+function Library:SetBackgroundSpeed(v)
+	Library.Background.Speed = math.clamp(tonumber(v) or 1, 0.25, 4)
+	Library:_rebuildBackground()
+end
+
+function Library:SetBackgroundColor(c)
+	Library.Background.Color = typeof(c) == "Color3" and c or nil
+	for _, w in ipairs(Library.Windows) do
+		if w._bgRecolor then pcall(w._bgRecolor, w) end
 	end
 end
 
@@ -5601,15 +5969,20 @@ function Library:CreateWindow(opts)
 		local function tint(color, t)
 			if ic:IsA("ImageLabel") then tintIcon(ic, color, t) else tween(ic, { BackgroundColor3 = color }, t) end
 		end
+		corner(b, 10)
+		b.BackgroundTransparency = 1
+		b.BackgroundColor3 = Theme.Hover
 		local hit = hitZone(slot, { Size = UDim2.fromScale(1, 1) })
 		onHover(hit,
 			function()
-				tween(bsc, { Scale = 1.15 }, 0.12, Enum.EasingStyle.Quad)
+				tween(bsc, { Scale = 1.1 }, 0.12, Enum.EasingStyle.Quad)
+				tween(b, { BackgroundTransparency = 0, BackgroundColor3 = iconName == "close" and Color3.fromRGB(70, 22, 28) or Theme.Hover }, 0.14)
 				tint(hoverColor or Theme.Text, 0.15)
 				if iconName == "close" then tween(ic, { Rotation = 90 }, 0.35, Enum.EasingStyle.Back) end
 			end,
 			function()
 				tween(bsc, { Scale = 1 }, 0.2)
+				tween(b, { BackgroundTransparency = 1 }, 0.2)
 				tint(Theme.SubText, 0.2)
 				if iconName == "close" then tween(ic, { Rotation = 0 }, 0.35, Enum.EasingStyle.Back) end
 			end)
@@ -5645,9 +6018,15 @@ function Library:CreateWindow(opts)
 	shimLoop:Play()
 	self._loops[#self._loops + 1] = shimLoop
 
-	local Sidebar = new("Frame", { Position = UDim2.fromOffset(0, 0), Size = UDim2.new(0, SIDEBAR_W, 1, 0), Bg = "Sidebar", BackgroundTransparency = Library.Transparency, ClipsDescendants = true, Parent = Body })
+	local SideWrap = new("Frame", { Position = UDim2.fromOffset(SIDE_GAP, SIDE_GAP), Size = UDim2.new(0, SIDEBAR_W, 1, -SIDE_GAP * 2), Parent = Body })
+	makeShadow(SideWrap, 14, { Steps = 3, Step = 3, Alpha = 0.08, Offset = 3 })
+	local Sidebar = new("Frame", { Size = UDim2.fromScale(1, 1), Bg = "Sidebar", BackgroundTransparency = Library.Transparency, ClipsDescendants = true, Parent = SideWrap })
 	TransFrames[#TransFrames + 1] = Sidebar
-	new("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.new(0, 1, 1, 0), Bg = "Stroke", Parent = Sidebar })
+	corner(Sidebar, 14)
+	stroke(Sidebar)
+	gradient(Sidebar, 200)
+	topLight(Sidebar, { Y = 1, Inset = 18 })
+	self.SideWrap = SideWrap
 
 	local SEARCH_H = 38
 	local searchHit, searchHitZone = hitZone(Sidebar, {
@@ -5667,11 +6046,17 @@ function Library:CreateWindow(opts)
 		corner(kbdBadge, 4)
 		padding(kbdBadge, 5, 0, 5, 0)
 	end
+	onHover(searchHit,
+		function() if not sbox:IsFocused() then tween(sst, { Color = Theme.SubText }, 0.14) tween(search, { BackgroundColor3 = Theme.Hover }, 0.14) end end,
+		function() if not sbox:IsFocused() then tween(sst, { Color = Theme.Stroke }, 0.2) end tween(search, { BackgroundColor3 = Theme.Element }, 0.2) end)
 	onClick(searchHit, function() sbox:CaptureFocus() end, true)
 	local clearBtn = new("Frame", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -6, 0.5, 0), Size = UDim2.fromOffset(24, 24), Bg = "Hover", Visible = false, ZIndex = 53, Parent = search })
 	round(clearBtn)
 	makeIcon(clearBtn, "close", 11, "SubText", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 54 })
 	local clearHit = hitZone(clearBtn, { ZIndex = 56 })
+	onHover(clearHit,
+		function() tween(clearBtn, { BackgroundColor3 = Theme.Accent }, 0.12) end,
+		function() tween(clearBtn, { BackgroundColor3 = Theme.Hover }, 0.18) end)
 	onClick(clearHit, function()
 		self:ClearSearch()
 	end, true)
@@ -5753,7 +6138,7 @@ function Library:CreateWindow(opts)
 		end)
 	end
 
-	self.Content = new("Frame", { Position = UDim2.fromOffset(SIDEBAR_W + 1, 0), Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, 0), ClipsDescendants = true, Parent = Body })
+	self.Content = new("Frame", { Position = UDim2.fromOffset(SIDEBAR_W + SIDE_GAP * 2, 0), Size = UDim2.new(1, -(SIDEBAR_W + SIDE_GAP * 2), 1, 0), ClipsDescendants = true, Parent = Body })
 
 	self.SearchPage = new("CanvasGroup", {
 		Name = "SearchPage", AnchorPoint = Vector2.new(0.5, 0.5), Position = PAGE_REST, Size = UDim2.fromScale(1, 1),
@@ -5833,12 +6218,6 @@ function Library:CreateWindow(opts)
 		local crown = makeIcon(badge, "crown", 16, "Accent", {
 			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 5,
 		})
-		local dot = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, 31, 0.5, -10), Size = UDim2.fromOffset(8, 8),
-			Bg = "Accent", ZIndex = 6, Parent = face,
-		})
-		round(dot)
-		new("UIStroke", { Stk = "Card", Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = dot })
 
 		local textW = -(46 + (keyW > 0 and keyW + 18 or 14))
 		new("TextLabel", {
@@ -5875,7 +6254,6 @@ function Library:CreateWindow(opts)
 			TweenService:Create(ringGrad, TweenInfo.new(3.2, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 }),
 			TweenService:Create(shineGrad, TweenInfo.new(1.1, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false, 2.6), { Offset = Vector2.new(1, 0) }),
 			TweenService:Create(glow, TweenInfo.new(1.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.94 }),
-			TweenService:Create(dot, TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { BackgroundTransparency = 0.55 }),
 		}
 		local function runLoops(on)
 			for _, tw in ipairs(loops) do
@@ -6221,6 +6599,11 @@ sb:AddToggle({ Name = "Switch Off (default)", Icon = "toggle", Default = false, 
 sb:AddToggle({ Name = "Switch On (default)", Icon = "check", Default = true, Flag = "T_On" })
 sb:AddToggle({ Name = "Switch + Notification", Icon = "info", Flag = "T_Notify", Callback = function(v)
 	Library:Notify({ Title = "Switch", Content = v and "Enabled" or "Disabled", Duration = 2 })
+end })
+sb:AddToggle({ Name = "Switch + Options", Icon = "settings", Default = false, Flag = "T_Gear", Options = function(g)
+	g:AddSlider({ Name = "Strength", Icon = "gauge", Min = 0, Max = 100, Increment = 1, Default = 50, Flag = "T_GearStrength" })
+	g:AddToggle({ Name = "Smooth", Icon = "wand", Default = true, Flag = "T_GearSmooth" })
+	g:AddKeybind({ Name = "Hotkey", Icon = "key", Flag = "T_GearKey" })
 end })
 sb:AddDivider("Spam Test")
 local spamLabel = sb:AddLabel({ Title = "Changes: 0", Text = "Click the switch below rapidly. It must not flicker or get stuck." })
